@@ -31,6 +31,7 @@ export class EpubHighlightService {
       if (!idAttr) continue;
 
       const annotationId = parseInt(idAttr.replace('epub-highlight-', ''), 10);
+      if (!Number.isSafeInteger(annotationId) || !annotationsMap[annotationId]) continue;
       const componentRef = container.createComponent<EpubHighlightComponent>(EpubHighlightComponent,
         {
           projectableNodes: [

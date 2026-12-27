@@ -68,8 +68,12 @@ export class AnnotationService {
     );
   }
 
+  fetchAnnotations(chapterId: number) {
+    return this.httpClient.get<Annotation[]>(this.baseUrl + 'annotation/all?chapterId=' + chapterId);
+  }
+
   getAllAnnotations(chapterId: number) {
-    return this.httpClient.get<Array<Annotation>>(this.baseUrl + 'annotation/all?chapterId=' + chapterId).pipe(map(annotations => {
+    return this.fetchAnnotations(chapterId).pipe(map(annotations => {
       this._annotations.set(annotations);
       return annotations;
     }));

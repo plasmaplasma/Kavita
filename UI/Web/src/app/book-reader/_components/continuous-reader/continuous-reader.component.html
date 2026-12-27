@@ -1,7 +1,7 @@
 <ng-container *transloco="let t; prefix: 'continuous-reader'">
   <header (keydown)="key($event)">
     <button type="button" [title]="t('settings')" [attr.aria-label]="t('settings')" (click)="settings.emit(snapshot().chapterId)"><i class="fa-solid fa-sliders"></i></button>
-    <button type="button" [title]="t('contents')" [attr.aria-label]="t('contents')" [disabled]="busy() || !entries().length" (click)="browse(index)"><i class="fa-solid fa-list-ol"></i></button>
+    <button type="button" [title]="t(listId() > 0 ? 'list-contents' : 'contents')" [attr.aria-label]="t(listId() > 0 ? 'list-contents' : 'contents')" [disabled]="busy() || !entries().length" (click)="browse(index)"><i class="fa-solid fa-list-ol"></i></button>
     @if (hasHistory()) {
       <button type="button" [attr.aria-label]="t('back')" (click)="back()"><i class="fa-solid fa-rotate-left"></i></button>
     }
@@ -12,8 +12,14 @@
         @if (item.entry.pages > 1) { · {{item.page + 1}} / {{item.entry.pages}} }
       }
     </div>
-    <button type="button" [title]="t('dividers')" [attr.aria-label]="t('dividers')" [attr.aria-pressed]="dividers()" (click)="dividers.set(!dividers())"><i class="fa-solid fa-heading"></i></button>
-    <button type="button" [title]="t('standard')" [attr.aria-label]="t('standard')" (click)="standard.emit()"><i class="fa-solid fa-book-open"></i></button>
+    @if (active(); as current) {
+      <app-continuous-tools [section]="current" [location]="snapshot()" [selection]="selection()"
+                            [libraryId]="libraryId()" [seriesId]="seriesId()" [incognito]="incognito()" [dividers]="dividers()"
+                            (clear)="clearSelection()" (jump)="navigate($event)"
+                            (toggleDividers)="dividers.set(!dividers())" (standard)="standard.emit()" />
+    } @else {
+      <button type="button" [title]="t('standard')" [attr.aria-label]="t('standard')" (click)="standard.emit()"><i class="fa-solid fa-book-open"></i></button>
+    }
     <button type="button" [title]="t('close')" [attr.aria-label]="t('close')" (click)="close()"><i class="fa-solid fa-xmark"></i></button>
   </header>
   @if (busy()) { <div class="notice" role="status">{{t('loading')}}</div> }
@@ -22,25 +28,34 @@
   }
   <main #viewport tabindex="0" (scroll)="onScroll()" (wheel)="intent()" (touchmove)="intent()"
         (pointerdown)="intent()" (keydown)="key($event)" [attr.aria-label]="t('title')">
+    @if (previousItem(); as previous) {
+      @if (sections()[0]?.index === 0 && sections()[0]?.page === 0) {
+        <div class="notice"><button type="button" (click)="continueList(previous)">{{t('previous-item')}}</button></div>
+      }
+    }
     @if (previousError()) {
       <div class="notice">{{t('error')}} <button type="button" (click)="retry(-1)">{{t('retry')}}</button></div>
     }
-    @for (section of sections(); track section.key) {
+    @for (section of sections(); track section) {
       @if (section.page === 0 && dividers()) {
         <h2>{{section.entry.number}} {{section.entry.title}}</h2>
       }
-      <app-epub-section [section]="section" (link)="navigate($event)" />
+      <app-epub-section [section]="section" (link)="navigate($event)" (highlightError)="highlightError()" />
     }
     @if (nextError()) {
       <div class="notice">{{t('error')}} <button type="button" (click)="retry(1)">{{t('retry')}}</button></div>
     }
     @if (atEnd()) {
       <footer>
-        <p>{{t('end')}}</p>
-        @if (!incognito() && !finished() && active() === sections().at(-1)) {
-          <button type="button" (click)="finish()">{{t('finish')}}</button>
+        @if (nextItem(); as next) {
+          <button type="button" (click)="continueList(next)">{{t('next-item')}}</button>
+        } @else {
+          <p>{{t('end')}}</p>
         }
-        <button type="button" (click)="browse(index)">{{t('contents')}}</button>
+        @if (!incognito() && !finished() && active() === sections().at(-1)) {
+          <button type="button" (click)="finish()">{{t(nextItem() ? 'finish-item' : 'finish')}}</button>
+        }
+        <button type="button" (click)="browse(index)">{{t(listId() > 0 ? 'list-contents' : 'contents')}}</button>
         <button type="button" (click)="close()">{{t('close')}}</button>
       </footer>
     }
@@ -50,7 +65,7 @@
   </main>
   <ng-template #index let-modal>
     <div class="modal-header">
-      <h2 class="modal-title h5" id="continuous-index-title">{{t('contents')}}</h2>
+      <h2 class="modal-title h5" id="continuous-index-title">{{t(listId() > 0 ? 'list-contents' : 'contents')}}</h2>
       <button type="button" class="btn-close" [attr.aria-label]="t('back')" (click)="modal.dismiss()"></button>
     </div>
     <div class="modal-body">

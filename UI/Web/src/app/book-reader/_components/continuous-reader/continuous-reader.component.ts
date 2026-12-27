@@ -1,12 +1,17 @@
 import {
   AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, DestroyRef, ElementRef,
-  HostListener, OnDestroy, TemplateRef, computed, inject, input, output, signal, viewChild, viewChildren
+  HostListener, OnDestroy, TemplateRef, computed, effect, untracked, inject, input, output, signal, viewChild, viewChildren
 } from '@angular/core';
 import {DomSanitizer} from '@angular/platform-browser';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {NgbModal} from '@ng-bootstrap/ng-bootstrap';
-import {TranslocoDirective} from '@jsverse/transloco';
-import {Subscription, switchMap} from 'rxjs';
+import {AnnotationService} from '../../../_services/annotation.service';
+import {ToastrService} from '@openng/ngx-toastr';
+import {ContinuousToolsComponent} from './continuous-tools.component';
+import {translate, TranslocoDirective} from '@jsverse/transloco';
+import {forkJoin, map, Subscription, switchMap} from 'rxjs';
+import {ReadingListService} from '../../../_services/reading-list.service';
+import {ReadingListWindow, readingListWindow} from './reading-list-window';
 import {MangaFormat} from '../../../_models/manga-format';
 import {ChapterIndexEntry, chapterState} from '../../../_models/series-detail/chapter-index';
 import {ProgressBookmark} from '../../../_models/readers/progress-bookmark';
@@ -16,7 +21,7 @@ import {SeriesService} from '../../../_services/series.service';
 import {ChapterIndexComponent} from '../../../shared/chapter-index/chapter-index.component';
 import {BookService} from '../../_services/book.service';
 import {Direction, EpubSection, EpubSequence, SectionPosition} from './epub-sequence';
-import {EpubSectionComponent} from './epub-section.component';
+import {EpubSectionComponent, SelectedPassage} from './epub-section.component';
 
 interface Anchor {
   element: Element;
@@ -28,12 +33,17 @@ const maxCharacters = 3_000_000;
 
 @Component({
   selector: 'app-continuous-reader',
-  imports: [TranslocoDirective, EpubSectionComponent, ChapterIndexComponent],
+  imports: [TranslocoDirective, EpubSectionComponent, ChapterIndexComponent, ContinuousToolsComponent],
   templateUrl: './continuous-reader.component.html',
   styleUrl: './continuous-reader.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
+  readonly listId = input(-1);
+  readonly boundary = output<number>();
+  private readonly lists = inject(ReadingListService);
+  protected readonly previousItem = signal<number | undefined>(undefined);
+  protected readonly nextItem = signal<number | undefined>(undefined);
   readonly start = input.required<ProgressBookmark>();
   readonly libraryId = input.required<number>();
   readonly seriesId = input.required<number>();
@@ -86,6 +96,67 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
     return !!last && !this.sequence.adjacent(last, 1);
   });
 
+  protected readonly selection = signal<SelectedPassage | null>(null);
+  private readonly toast = inject(ToastrService);
+  private readonly refreshes = new Map<string, Subscription>();
+
+  constructor() {
+    const annotations = inject(AnnotationService);
+    const initial = annotations.events();
+    effect(() => {
+      const event = annotations.events();
+      if (!event || event === initial || event.type === 'edit') return;
+      untracked(() => this.refreshSection(event.annotation.chapterId, event.pageNumber));
+    });
+  }
+
+  @HostListener('document:selectionchange')
+  protected captureSelection() {
+    if (this.incognito() || this.modal.hasOpenModals()) return;
+    for (const view of this.rendered()) {
+      const selection = view.selectedPassage();
+      if (selection) {
+        this.selection.set(selection);
+        return;
+      }
+    }
+    this.selection.set(null);
+  }
+
+  protected clearSelection() {
+    document.getSelection()?.removeAllRanges();
+    this.selection.set(null);
+  }
+
+  protected highlightError() {
+    this.toast.error(translate('continuous-reader.notes-error'));
+  }
+
+  private refreshSection(chapterId: number, page: number) {
+    const previous = this.sections().find(s => s.entry.id === chapterId && s.page === page);
+    if (!previous || this.sequence.entries[previous.index] !== previous.entry) return;
+    this.refreshes.get(previous.key)?.unsubscribe();
+    const request = this.fetch(previous, updated => {
+      this.refreshes.delete(previous.key);
+      if (!this.sections().includes(previous)) return;
+      const active = this.active() === previous;
+      const offset = this.anchor?.offset ?? 0;
+      if (active) this.anchor = undefined;
+      this.mount(this.sections().map(s => s === previous ? updated : s));
+      if (active) {
+        const view = this.rendered().find(v => v.section() === updated)!;
+        const target = view.target(this.location?.bookScrollId);
+        this.moveBy(target.getBoundingClientRect().top - this.port.getBoundingClientRect().top - offset);
+        this.activate(view, target);
+      }
+      this.schedule();
+    }, () => {
+      this.refreshes.delete(previous.key);
+      this.highlightError();
+    });
+    if (!request.closed) this.refreshes.set(previous.key, request);
+  }
+
   private get port() {
     return this.viewport().nativeElement;
   }
@@ -99,8 +170,15 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
   protected loadIndex(target = this.start()) {
     this.busy.set(true);
     this.failed.set(false);
-    this.navigation = this.series.getChapterIndex(this.seriesId()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: entries => {
+    const chapters = this.series.getChapterIndex(this.seriesId());
+    const source = this.listId() > 0
+      ? forkJoin({chapters, items: this.lists.getListItems(this.listId())}).pipe(
+          map(result => readingListWindow(result.items, result.chapters, this.seriesId(), target.chapterId)))
+      : chapters.pipe(map((entries): ReadingListWindow => ({entries})));
+    this.navigation = source.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: ({entries, previous, next}) => {
+        this.previousItem.set(previous);
+        this.nextItem.set(next);
         if (!this.incognito()) this.progress.observe(entries);
         this.sequence = new EpubSequence(entries);
         this.entries.set(entries);
@@ -174,6 +252,8 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
 
   private mount(sections: EpubSection[]) {
     this.resize.disconnect();
+    const selected = this.selection();
+    if (selected && !sections.includes(selected.section)) this.selection.set(null);
     this.sections.set(sections);
     this.cd.detectChanges();
     this.resize.observe(this.port);
@@ -280,7 +360,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
     const section = view.section();
     if (this.active()?.entry.id !== section.entry.id) {
       this.reader.replaceReaderUrl(this.libraryId(), this.seriesId(), section.entry.id, MangaFormat.EPUB,
-        this.incognito(), false, -1);
+        this.incognito(), this.listId() > 0, this.listId());
     }
     this.active.set(section);
     this.finished.set(section.entry.pagesRead >= section.entry.pages);
@@ -389,6 +469,8 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
   }
 
   protected key(event: KeyboardEvent) {
+    if (event.defaultPrevented || this.modal.hasOpenModals() ||
+        (event.target instanceof Element && event.target.closest('app-continuous-tools'))) return;
     event.stopPropagation();
     if (event.key === 'Escape') {
       this.close();
@@ -400,6 +482,12 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
       return;
     }
     if (['ArrowDown', 'ArrowUp', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) this.intent();
+  }
+
+  protected continueList(id: number) {
+    this.flush();
+    this.cancelRequests();
+    this.boundary.emit(id);
   }
 
   protected close() {

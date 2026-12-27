@@ -45,7 +45,8 @@ export class EpubHighlightComponent {
       if (!updateEvent || !annotation || updateEvent.annotation.id !== annotation.id) return;
       if (updateEvent.type !== 'edit') return;
 
-      this.annotation.set(annotations.filter(a => a.id === annotation.id)[0]);
+      const updated = annotations.find(a => a.id === annotation.id);
+      if (updated) this.annotation.set(updated);
     });
   }
 

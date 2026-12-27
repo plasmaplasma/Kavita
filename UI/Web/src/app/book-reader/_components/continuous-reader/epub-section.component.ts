@@ -1,16 +1,28 @@
 import {passagePath, resolvePassage} from '../../epub-passage';
 import {
-  ChangeDetectionStrategy, Component, ElementRef, ViewEncapsulation, effect, inject, input, output, viewChild
+  AfterViewInit, DestroyRef, ViewContainerRef, ChangeDetectionStrategy, Component, ElementRef, ViewEncapsulation, effect, inject, input, output, viewChild
 } from '@angular/core';
 import {EpubReaderSettingsService} from '../../../_services/epub-reader-settings.service';
 import {ProgressBookmark} from '../../../_models/readers/progress-bookmark';
+import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
+import {AnnotationService} from '../../../_services/annotation.service';
+import {EpubHighlightService} from '../../../_services/epub-highlight.service';
 import {EpubSection} from './epub-sequence';
+
+export interface SelectedPassage {
+  section: EpubSection;
+  start: string;
+  end: string;
+  text: string;
+  context: string;
+}
 
 @Component({
   selector: 'app-epub-section',
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.ShadowDom,
   template: `
+    <ng-container #highlights />
     <div class="book-content" #body [innerHTML]="section().html" (click)="follow($event)"></div>
   `,
   styles: [`
@@ -23,7 +35,11 @@ import {EpubSection} from './epub-sequence';
     a { color: var(--brtheme-link-text-color, currentColor); }
   `]
 })
-export class EpubSectionComponent {
+export class EpubSectionComponent implements AfterViewInit {
+  private readonly annotations = inject(AnnotationService);
+  private readonly highlights = inject(EpubHighlightService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly container = viewChild.required('highlights', {read: ViewContainerRef});
   readonly section = input.required<EpubSection>();
   readonly link = output<ProgressBookmark>();
   readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -50,6 +66,41 @@ export class EpubSectionComponent {
         body.style.setProperty(name, value === 'inherit' || value === '100%' ? '' : value, 'important');
       }
     });
+  }
+
+  ngAfterViewInit() {
+    const body = this.body().nativeElement;
+    if (!body.querySelector('app-epub-highlight')) return;
+    const section = this.section();
+    this.annotations.fetchAnnotations(section.entry.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: annotations => {
+        if (this.section() !== section) return;
+        this.highlights.initializeHighlightElements(annotations, this.container(), body);
+      },
+      error: () => this.highlightError.emit()
+    });
+  }
+
+  readonly highlightError = output<void>();
+
+  selectedPassage(): SelectedPassage | null {
+    const shadow = this.host.shadowRoot! as ShadowRoot & {getSelection?: () => Selection | null};
+    const selection = shadow.getSelection?.() ?? document.getSelection();
+    if (!selection?.rangeCount || selection.isCollapsed) return null;
+    const composed = selection as Selection & {
+      getComposedRanges?: (options: {shadowRoots: ShadowRoot[]}) => StaticRange[]
+    };
+    const range = composed.getComposedRanges?.({shadowRoots: [shadow]})[0] ?? selection.getRangeAt(0);
+    const start = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+    const end = range.endContainer instanceof Element ? range.endContainer : range.endContainer.parentElement;
+    if (!start || !end || !this.root.contains(start) || !this.root.contains(end)) return null;
+    if (start.closest('app-epub-highlight') || end.closest('app-epub-highlight')) return null;
+    const text = selection.toString().trim();
+    if (!text) return null;
+    return {
+      section: this.section(), start: this.path(start), end: this.path(end), text,
+      context: start.textContent ?? text
+    };
   }
 
   private get root(): Element {
