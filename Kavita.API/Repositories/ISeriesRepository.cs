@@ -83,6 +83,7 @@ public interface ISeriesRepository
     Task<SearchResultGroupDto> SearchSeriesAsync(int userId, bool isAdmin, IList<int> libraryIds, SearchDto dto, CancellationToken ct = default);
     Task<IEnumerable<Series>> GetSeriesForLibraryIdAsync(int libraryId, SeriesIncludes includes = SeriesIncludes.None, CancellationToken ct = default);
     Task<IList<int>> GetSeriesIdsForLibraryIdAsync(int libraryId, CancellationToken ct = default);
+    Task<bool> UsesChapterOrganizationAsync(int seriesId, CancellationToken ct = default);
     Task<SeriesDto?> GetSeriesDtoByIdAsync(int seriesId, int userId, CancellationToken ct = default);
     Task<Series?> GetSeriesByIdAsync(int seriesId, SeriesIncludes includes = SeriesIncludes.Volumes | SeriesIncludes.Metadata, CancellationToken ct = default);
     Task<IList<SeriesDto>> GetSeriesDtoByIdsAsync(IEnumerable<int> seriesIds, AppUser user, CancellationToken ct = default);

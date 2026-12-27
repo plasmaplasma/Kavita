@@ -25,6 +25,9 @@ public sealed record UpdateSeriesDto : IUpdateExternalMetadataIds
     [EnumDataType(typeof(MetadataProvider))]
     public MetadataProvider? MetadataProviderOverride { get; set; }
 
+    [EnumDataType(typeof(EpubOrganization))]
+    public EpubOrganization? EpubOrganization { get; init; }
+
     #region External Metadata Ids
     public int? AniListId { get; set; }
     public long? MalId { get; set; }

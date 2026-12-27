@@ -58,6 +58,37 @@ public static class ReadingOrder
         return unfinished.Id;
     }
 
+    public static int ContinueSerial(IList<ReadingOrderChapter> chapters,
+        IReadOnlyDictionary<int, DateTime> lastReadByChapter)
+    {
+        var anchorIndex = -1;
+        var latest = DateTime.MinValue;
+        var furthest = -1;
+        for (var i = 0; i < chapters.Count; i++)
+        {
+            var chapter = chapters[i];
+            if (!chapter.HasStarted) continue;
+            furthest = i;
+            var hasSession = lastReadByChapter.TryGetValue(chapter.Id, out var timestamp);
+            if (chapter.PagesRead < chapter.Pages)
+            {
+                if (chapter.PositionUpdatedUtc is { } updated && updated > timestamp) timestamp = updated;
+            }
+            else if (!hasSession) continue;
+
+            if (timestamp < latest) continue;
+            latest = timestamp;
+            anchorIndex = i;
+        }
+
+        if (anchorIndex < 0) anchorIndex = furthest;
+        if (anchorIndex < 0) return chapters.FirstOrDefault()?.Id ?? -1;
+
+        var anchor = chapters[anchorIndex];
+        if (anchor.PagesRead < anchor.Pages) return anchor.Id;
+        return chapters.Skip(anchorIndex + 1).FirstOrDefault(c => c.PagesRead < c.Pages)?.Id ?? anchor.Id;
+    }
+
     private static bool IsOnlyMarkedRead(ReadingOrderChapter chapter, IReadOnlyDictionary<int, DateTime> lastReadByChapter)
     {
         return chapter.PagesRead >= chapter.Pages && !lastReadByChapter.ContainsKey(chapter.Id);

@@ -1,3 +1,4 @@
+import {ChapterIndexEntry} from '../_models/series-detail/chapter-index';
 import {HttpClient, HttpParams} from '@angular/common/http';
 import {inject, Injectable} from '@angular/core';
 import {Observable} from 'rxjs';
@@ -229,8 +230,12 @@ export class SeriesService {
      alternativeSettings, alternativeVersions, doujinshis, editions, annuals, cameos});
   }
 
-  getSeriesDetail(seriesId: number) {
-    return this.httpClient.get<SeriesDetail>(this.baseUrl + 'series/series-detail?seriesId=' + seriesId);
+  getSeriesDetail(seriesId: number, compact = false) {
+    return this.httpClient.get<SeriesDetail>(this.baseUrl + 'series/series-detail', {params: {seriesId, compact}});
+  }
+
+  getChapterIndex(seriesId: number) {
+    return this.httpClient.get<ChapterIndexEntry[]>(this.baseUrl + 'series/chapter-index', {params: {seriesId}});
   }
 
   getRatings(seriesId: number) {

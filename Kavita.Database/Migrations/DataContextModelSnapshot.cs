@@ -974,6 +974,9 @@ namespace Kavita.Database.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(true);
 
+                    b.Property<bool>("EpubsAsChapters")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("FolderWatchMode")
                         .HasColumnType("INTEGER");
 
@@ -2548,6 +2551,9 @@ namespace Kavita.Database.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("DontMatch")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("EpubOrganization")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("FolderPath")

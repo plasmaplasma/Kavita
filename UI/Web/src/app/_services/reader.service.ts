@@ -738,7 +738,7 @@ export class ReaderService {
     ).subscribe()
   }
 
-  readChapter(libraryId: number, seriesId: number, chapter: Chapter, incognitoMode: boolean = false) {
+  readChapter(libraryId: number, seriesId: number, chapter: Pick<Chapter, 'id' | 'pages'>, incognitoMode: boolean = false) {
     if (chapter.pages === 0) {
       this.toastr.error(translate('series-detail.no-pages'));
       return;

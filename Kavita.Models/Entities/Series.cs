@@ -134,6 +134,7 @@ public class Series : IEntityDate, IHasReadTimeEstimate, IHasMetadataIds, IHasLo
     /// Null means this Series inherits the Library's default provider.
     /// </summary>
     public MetadataProvider? MetadataProviderOverride { get; set; }
+    public EpubOrganization EpubOrganization { get; set; }
     #endregion
 
     #region Metadata

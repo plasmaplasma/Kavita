@@ -535,7 +535,7 @@ public class SeriesService(
     /// <param name="userId"></param>
     /// <param name="ct"></param>
     /// <returns></returns>
-    public async Task<SeriesDetailDto> GetSeriesDetail(int seriesId, int userId, CancellationToken ct = default)
+    public async Task<SeriesDetailDto> GetSeriesDetail(int seriesId, int userId, CancellationToken ct = default, bool compact = false)
     {
         var series = await unitOfWork.SeriesRepository.GetSeriesDtoByIdAsync(seriesId, userId, ct);
         if (series == null) throw new KavitaException(await localizationService.TranslateAsync(userId, "series-doesnt-exist"));
@@ -554,6 +554,23 @@ public class SeriesService(
 
 
         var libraryType = await unitOfWork.LibraryRepository.GetLibraryTypeAsync(series.LibraryId, ct);
+        if (compact && series.Format == MangaFormat.Epub &&
+            await unitOfWork.SeriesRepository.UsesChapterOrganizationAsync(seriesId, ct))
+        {
+            var entries = await unitOfWork.ChapterRepository.GetChapterIndexAsync(seriesId, userId, ct);
+            return new SeriesDetailDto
+            {
+                LibraryType = libraryType,
+                ChapterIndex = entries,
+                TotalCount = entries.Count,
+                UnreadCount = entries.Count(c => c.Pages > 0 && c.PagesRead < c.Pages),
+                Volumes = [],
+                Chapters = [],
+                StorylineChapters = [],
+                Specials = []
+            };
+        }
+
         var volumes = await unitOfWork.VolumeRepository.GetVolumesDtoAsync(seriesId, userId, ct: ct);
         var namingContext = await LocalizedNamingContext.CreateAsync(namingService, localizationService, userId, libraryType);
         var bookTreatment = libraryType is LibraryType.Book or LibraryType.LightNovel;

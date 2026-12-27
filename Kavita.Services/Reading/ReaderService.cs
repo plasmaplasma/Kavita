@@ -392,7 +392,10 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
         var chapters = await unitOfWork.ChapterRepository.GetReadingOrderAsync(seriesId, userId, ct);
         var lastReadByChapter = await unitOfWork.ReadingSessionRepository.GetLastReadByChapterAsync(seriesId, userId, ct);
 
-        return await GetChapterDtoOrThrow(ReadingOrder.ContinuePoint(chapters, lastReadByChapter), userId, ct);
+        var target = await unitOfWork.SeriesRepository.UsesChapterOrganizationAsync(seriesId, ct)
+            ? ReadingOrder.ContinueSerial(chapters, lastReadByChapter)
+            : ReadingOrder.ContinuePoint(chapters, lastReadByChapter);
+        return await GetChapterDtoOrThrow(target, userId, ct);
     }
 
     private async Task<ChapterDto> GetChapterDtoOrThrow(int chapterId, int userId, CancellationToken ct)

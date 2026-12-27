@@ -11,6 +11,8 @@ namespace Kavita.Models.DTOs.SeriesDetail;
 /// </summary>
 public sealed record SeriesDetailDto
 {
+    public IReadOnlyList<ChapterIndexEntryDto>? ChapterIndex { get; init; }
+
     /// <summary>
     /// Specials for the Series. These will have their title and range cleaned to remove the special marker and prepare
     /// </summary>

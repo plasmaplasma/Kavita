@@ -88,6 +88,7 @@ public class LibraryController(
             .Distinct()
             .ToList();
         library.RemovePrefixForSortName = dto.RemovePrefixForSortName;
+        if (dto.EpubsAsChapters.HasValue) library.EpubsAsChapters = dto.EpubsAsChapters.Value;
         library.DefaultLanguage = dto.DefaultLanguage;
         library.InheritWebLinksFromFirstChapter = dto.InheritWebLinksFromFirstChapter;
 
@@ -468,6 +469,7 @@ public class LibraryController(
                 AllowMetadataMatching = sourceLibrary.AllowMetadataMatching,
                 EnableMetadata = sourceLibrary.EnableMetadata,
                 RemovePrefixForSortName = sourceLibrary.RemovePrefixForSortName,
+                EpubsAsChapters = sourceLibrary.EpubsAsChapters,
                 InheritWebLinksFromFirstChapter = sourceLibrary.InheritWebLinksFromFirstChapter,
                 DefaultLanguage = sourceLibrary.DefaultLanguage,
                 MetadataProvider = sourceLibrary.MetadataProvider,
@@ -769,6 +771,7 @@ public class LibraryController(
         library.AllowMetadataMatching = dto.AllowMetadataMatching;
         library.EnableMetadata = dto.EnableMetadata;
         library.RemovePrefixForSortName = dto.RemovePrefixForSortName;
+        if (dto.EpubsAsChapters.HasValue) library.EpubsAsChapters = dto.EpubsAsChapters.Value;
         library.InheritWebLinksFromFirstChapter = dto.InheritWebLinksFromFirstChapter;
         library.DefaultLanguage = dto.DefaultLanguage;
         library.MetadataProvider = dto.MetadataProvider;

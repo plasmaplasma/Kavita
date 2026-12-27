@@ -1546,7 +1546,43 @@
         "close": "{{common.close}}"
     },
 
+    "chapter-index": {
+        "files": "{{count}} files",
+        "title": "Series contents",
+        "close": "Close",
+        "search": "Search by number or title",
+        "filter": "Reading status",
+        "all": "All entries",
+        "unread": "Unread",
+        "reading": "In progress",
+        "read": "Read",
+        "unavailable": "Unavailable",
+        "ascending": "Reading order",
+        "descending": "Reverse order",
+        "summary": "{{read}} of {{total}} read · {{visible}} shown",
+        "current": "Current",
+        "first-unread": "First unread",
+        "latest": "Latest",
+        "selected": "{{count}} selected",
+        "mark-read": "Mark read",
+        "mark-unread": "Mark unread",
+        "clear": "Clear selection",
+        "previous": "Mark {{count}} earlier entries read",
+        "select": "Select {{name}}",
+        "special": "Special",
+        "unnumbered": "Unnumbered",
+        "empty": "No matching entries",
+        "unchanged": "The selected entries already have this status.",
+        "confirm-previous": "Mark {{count}} unfinished entries before the current entry as read? This includes entries hidden by search and filters.",
+        "confirm-read": "Mark {{count}} selected entries as read? This includes selected entries hidden by filters.",
+        "confirm-unread": "Reset progress and saved positions for {{count}} selected entries? This includes selected entries hidden by filters.",
+        "save-error": "Could not update reading progress. Your selection is still available.",
+        "load-error": "Could not load the series contents. Try again."
+    },
+
     "book-reader": {
+        "series-index": "Browse series contents",
+        "return-chapter": "Return to the previous reading location",
         "page-label": "Page",
         "skip-header": "Skip to main content",
         "loading-book": "Loading book…",
@@ -1621,6 +1657,7 @@
     },
 
     "series-detail": {
+        "chapter-list": "Chapters",
         "page-settings-title": "Page Settings",
         "close": "{{common.close}}",
         "continue-from": "Continue {{title}}",
@@ -2120,6 +2157,8 @@
     },
 
     "library-settings-modal": {
+        "epub-chapters": "Show EPUBs as chapters",
+        "epub-chapters-help": "Use a compact chapter list for serialized books in this library. Individual series can override this setting.",
         "close": "{{common.close}}",
         "edit-title": "Edit {{name}}",
         "add-title": "Add Library",
@@ -4037,6 +4076,11 @@
     },
 
     "edit-series-modal": {
+        "epub-organization": "EPUB organization",
+        "epub-inherit": "Use library setting",
+        "epub-books": "Books",
+        "epub-chapters": "Chapters",
+        "epub-help": "Chapter mode shows the existing entries in reading order and keeps your place when an earlier chapter is added. Files and reading history stay in place.",
         "title": "{{seriesName}} Details",
         "general-tab": "{{tabs.general-tab}}",
         "metadata-tab": "{{tabs.metadata-tab}}",

@@ -1,3 +1,5 @@
+import {ChapterIndexEntry} from '../../../_models/series-detail/chapter-index';
+import {ChapterIndexComponent} from '../../../shared/chapter-index/chapter-index.component';
 import {EpubProgress} from './epub-progress';
 import {
   AfterViewChecked,
@@ -21,16 +23,17 @@ import {
   signal,
   Signal,
   viewChild,
+  TemplateRef,
   ViewContainerRef
 } from '@angular/core';
 import {DOCUMENT, NgClass, NgStyle, NgTemplateOutlet, PercentPipe} from '@angular/common';
 import {ActivatedRoute, Router} from '@angular/router';
 import {ToastrService} from '@openng/ngx-toastr';
-import {EMPTY, firstValueFrom, forkJoin, fromEvent, merge, of, switchMap} from 'rxjs';
+import {EMPTY, firstValueFrom, forkJoin, fromEvent, merge, of, Subject, switchMap, takeUntil} from 'rxjs';
 import {catchError, debounceTime, distinctUntilChanged, filter, take, tap} from 'rxjs/operators';
 import {takeUntilDestroyed} from "@angular/core/rxjs-interop";
 import {Tooltip} from 'bootstrap';
-import {NgbTooltip} from '@ng-bootstrap/ng-bootstrap';
+import {NgbModal, NgbTooltip} from '@ng-bootstrap/ng-bootstrap';
 import {BookLineOverlayComponent} from "../book-line-overlay/book-line-overlay.component";
 import {BookInfo} from "../../_models/book-info";
 import {translate, TranslocoDirective} from "@jsverse/transloco";
@@ -140,7 +143,7 @@ const KEYBIND_TARGETS = [
   templateUrl: './book-reader.component.html',
   styleUrls: ['./book-reader.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, NgStyle, NgClass, NgbTooltip,
+  imports: [ChapterIndexComponent, NgTemplateOutlet, NgStyle, NgClass, NgbTooltip,
     BookLineOverlayComponent, TranslocoDirective, ColumnLayoutClassPipe,
     WritingStyleClassPipe, ReadTimeLeftPipe, PercentPipe, NgxSliderModule],
   providers: [EpubReaderSettingsService, LayoutMeasurementService, ReaderProgressService, ReadingProfileSessionService],
@@ -151,6 +154,10 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   private readonly router = inject(Router);
   private readonly seriesService = inject(SeriesService);
   private readonly readerService = inject(ReaderService);
+  private readonly modalService = inject(NgbModal);
+  protected readonly indexEntries = signal<ChapterIndexEntry[] | null>(null);
+  protected readonly indexLoading = signal(false);
+  private readonly chapterHistory: ProgressBookmark[] = [];
   private readonly readerProgressService = inject(ReaderProgressService);
   private readonly progress = new EpubProgress();
   private saveAfterPageTurn = false;
@@ -381,6 +388,11 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
    * NOTE: Enabling this causes ExpressionChangedAfterItHasBeenCheckedError errors on paging (scroll)
    */
   debugMode = signal<boolean>(!environment.production && false);
+
+  private readonly chapterChanged = new Subject<void>();
+  private readonly pageChanged = new Subject<void>();
+  private pageRevision = 0;
+  private scrollRevision = 0;
 
   /**
    * Will be set to true if this.scroll(...) is called but the actual scroll is still delayed
@@ -676,7 +688,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       if (pageNum >= maxPages - 10) {
         // Tell server to cache the next chapter
         if (!this.nextChapterPrefetched && this.nextChapterId !== CHAPTER_ID_DOESNT_EXIST && this.nextChapterId !== CHAPTER_ID_NOT_FETCHED) {
-          this.readerService.getChapterInfo(this.nextChapterId).pipe(catchError(err => {
+          this.readerService.getChapterInfo(this.nextChapterId).pipe(takeUntil(this.chapterChanged), takeUntilDestroyed(this.destroyRef), catchError(err => {
             this.nextChapterDisabled = true;
             console.error(err);
             return of(null);
@@ -688,7 +700,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
 
       if (pageNum <= 10) {
         if (!this.prevChapterPrefetched && this.prevChapterId !== CHAPTER_ID_DOESNT_EXIST && this.prevChapterId !== CHAPTER_ID_NOT_FETCHED) {
-          this.readerService.getChapterInfo(this.prevChapterId).pipe(catchError(err => {
+          this.readerService.getChapterInfo(this.prevChapterId).pipe(takeUntil(this.chapterChanged), takeUntilDestroyed(this.destroyRef), catchError(err => {
             this.prevChapterDisabled = true;
             console.error(err);
             return of(null);
@@ -702,6 +714,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.keyBindService.registerListener(
       this.destroyRef,
       async (e) => {
+        if (this.modalService.hasOpenModals()) return;
         const activeElement = this.document.activeElement as HTMLElement;
         const isInputFocused = activeElement.tagName === 'INPUT'
           || activeElement.tagName === 'TEXTAREA' ||
@@ -759,7 +772,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.keyBindService.registerListener(
       this.destroyRef,
       () => {
-        this.toggleDrawer();
+        if (!this.modalService.hasOpenModals()) this.toggleDrawer();
       },
       [KeyBindTarget.NavigateToSettings]
     );
@@ -1046,7 +1059,15 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       .subscribe();
   }
 
-  async init(firstLoad: boolean) {
+  async init(firstLoad: boolean, restore?: ProgressBookmark) {
+    const chapterId = this.chapterId;
+    this.chapterChanged.next();
+    this.invalidatePage();
+    this.isLoading.set(true);
+    this.nextPageDisabled = false;
+    this.prevPageDisabled = false;
+    this.prevChapterPrefetched = false;
+    this.adhocPageHistory = new Stack<HistoryPoint>();
     this.nextChapterId = CHAPTER_ID_NOT_FETCHED;
     this.prevChapterId = CHAPTER_ID_NOT_FETCHED;
     this.nextChapterDisabled = false;
@@ -1059,6 +1080,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
 
 
     this.bookService.getBookInfo(this.chapterId, true).pipe(
+      takeUntil(this.chapterChanged),
       catchError(() => {
         setTimeout(() => this.closeReader(), 200);
         return EMPTY;
@@ -1094,16 +1116,17 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
         if (switched === null) return;
       }
 
+      if (this.destroyRef.destroyed || this.chapterId !== chapterId) return;
       this.setupReaderSettingEffects(this.injector);
 
       forkJoin({
         chapter: this.seriesService.getChapter(this.chapterId),
         progress: this.readerService.getProgress(this.chapterId),
         chapters: this.bookService.getBookChapters(this.chapterId),
-      }).subscribe({
+      }).pipe(takeUntil(this.chapterChanged), takeUntilDestroyed(this.destroyRef)).subscribe({
         next: ({chapter, progress, chapters}) => {
           this.authorText.set(chapter.writers.map(p => p.name).join(', '));
-          this.setupBookReader(chapter, progress, chapters, firstLoad);
+          this.setupBookReader(chapter, progress, chapters, firstLoad, restore);
         },
         error: () => {
           setTimeout(() => {
@@ -1114,31 +1137,31 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     });
   }
 
-  private setupBookReader(chapter: Chapter, progress: ProgressBookmark, chapters: BookChapterItem[], firstLoad: boolean) {
+  private setupBookReader(chapter: Chapter, progress: ProgressBookmark, chapters: BookChapterItem[], firstLoad: boolean, restore?: ProgressBookmark) {
     this.chapter = chapter;
     this.volumeId = chapter.volumeId;
     this.chapters = chapters;
     this.maxPages.set(chapter.pages);
     this.progress.open(progress.pageNum, chapter.pages);
-    this.lastSeenScrollPartPath = '';
-    this.setPageNum(progress.pageNum);
+    const location = restore?.chapterId === chapter.id ? restore : progress;
+    this.lastSeenScrollPartPath = location.bookScrollId ?? '';
+    this.setPageNum(location.pageNum);
     this.cdRef.markForCheck();
 
-    if (progress.bookScrollId) {
-      // Don't descope here as document hasn't loaded
-      this.lastSeenScrollPartPath = progress.bookScrollId;
-    }
-
-    this.libraryService.getLibraryType(this.libraryId).subscribe(type => {
+    this.libraryService.getLibraryType(this.libraryId).pipe(takeUntil(this.chapterChanged), takeUntilDestroyed(this.destroyRef)).subscribe(type => {
       this.libraryType = type;
     });
 
     if (this.pageNum() >= this.maxPages()) {
       const newPageNum = firstLoad ? this.maxPages() - 1 : 0;
       this.pageNum.set(newPageNum);
+      if (!firstLoad) this.lastSeenScrollPartPath = '';
     }
 
-    this.readerService.getNextChapter(this.seriesId, this.volumeId, this.chapterId, this.readingListId).subscribe(chapterId => {
+    this.readerService.getNextChapter(this.seriesId, this.volumeId, this.chapterId, this.readingListId).pipe(
+      takeUntil(this.chapterChanged),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(chapterId => {
       this.nextChapterId = chapterId;
       if (chapterId === CHAPTER_ID_DOESNT_EXIST || chapterId === this.chapterId) {
         this.nextChapterDisabled = true;
@@ -1146,7 +1169,10 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
         return;
       }
     });
-    this.readerService.getPrevChapter(this.seriesId, this.volumeId, this.chapterId, this.readingListId).subscribe(chapterId => {
+    this.readerService.getPrevChapter(this.seriesId, this.volumeId, this.chapterId, this.readingListId).pipe(
+      takeUntil(this.chapterChanged),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(chapterId => {
       this.prevChapterId = chapterId;
       if (chapterId === CHAPTER_ID_DOESNT_EXIST || chapterId === this.chapterId) {
         this.prevChapterDisabled = true;
@@ -1157,7 +1183,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
 
     // If there is an annotation to load, prioritize it
     if (this.annotationToLoad() > 0) {
-      this.annotationService.getAnnotation(this.annotationToLoad()).subscribe((data) => {
+      this.annotationService.getAnnotation(this.annotationToLoad()).pipe(takeUntil(this.chapterChanged), takeUntilDestroyed(this.destroyRef)).subscribe((data) => {
         this.annotationToLoad.set(-1);
         this.setPageNum(data.pageNumber);
         this.loadPage(data.xPath || undefined);
@@ -1165,7 +1191,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       });
     } else {
       // Check if user progress has part, if so load it so we scroll to it
-      this.loadPage(progress.bookScrollId || undefined);
+      this.loadPage(this.lastSeenScrollPartPath || undefined);
       this.readerService.enableWakeLock(this.reader().nativeElement);
     }
   }
@@ -1272,9 +1298,73 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   }
 
   loadImageBookmarks() {
-    this.readerService.getBookmarks(this.chapterId).subscribe(res => {
+    this.readerService.getBookmarks(this.chapterId).pipe(takeUntil(this.chapterChanged), takeUntilDestroyed(this.destroyRef)).subscribe(res => {
       this.imageBookmarks.set(res);
       this.injectImageBookmarkIndicators(true);
+    });
+  }
+
+  protected openIndex(template: TemplateRef<unknown>) {
+    if (this.readingListMode || this.isLoading() || this.indexLoading() || this.modalService.hasOpenModals()) return;
+    this.flushScroll();
+    const seriesId = this.seriesId;
+    const chapterId = this.chapterId;
+    this.indexLoading.set(true);
+    this.seriesService.getChapterIndex(seriesId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: entries => {
+        this.indexLoading.set(false);
+        if (this.seriesId !== seriesId || this.chapterId !== chapterId || this.isLoading()) return;
+        this.indexEntries.set(entries);
+        const modal = this.modalService.open(template, {size: 'lg', scrollable: true, ariaLabelledBy: 'chapter-index-title'});
+        modal.closed.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((entry: ChapterIndexEntry) => {
+          if (entry.id === this.chapterId || !entries.some(e => e.id === entry.id)) return;
+          this.chapterHistory.push({
+            chapterId: this.chapterId,
+            pageNum: this.pageNum(),
+            bookScrollId: this.readerService.descopeBookReaderXpath(this.lastSeenScrollPartPath)
+          });
+          this.jumpToChapter(entry.id);
+        });
+        modal.hidden.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.indexEntries.set(null));
+      },
+      error: () => {
+        this.indexLoading.set(false);
+        this.toastr.error(translate('chapter-index.load-error'));
+      }
+    });
+  }
+
+  protected get canReturnToChapter() {
+    return this.chapterHistory.length > 0;
+  }
+
+  protected returnToChapter() {
+    if (this.isLoading()) return;
+    const location = this.chapterHistory.pop();
+    if (location) this.jumpToChapter(location.chapterId, location);
+  }
+
+  private jumpToChapter(id: number, restore?: ProgressBookmark) {
+    this.flushScroll();
+    this.isLoading.set(true);
+    this.chapterId = id;
+    this.continuousChaptersStack = new Stack<number>();
+    this.continuousChaptersStack.push(id);
+    this.scrollService.unlock();
+    void this.init(false, restore);
+  }
+
+  private requestAdjacentChapter(direction: 'Next' | 'Prev') {
+    const request = direction === 'Next'
+      ? this.readerService.getNextChapter(this.seriesId, this.volumeId, this.chapterId, this.readingListId)
+      : this.readerService.getPrevChapter(this.seriesId, this.volumeId, this.chapterId, this.readingListId);
+
+    request.pipe(
+      takeUntil(this.chapterChanged),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
+      next: chapterId => this.loadChapter(chapterId, direction),
+      error: () => this.isLoading.set(false)
     });
   }
 
@@ -1289,10 +1379,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.isLoading.set(true);
 
     if (this.nextChapterId === CHAPTER_ID_NOT_FETCHED || this.nextChapterId === this.chapterId) {
-      this.readerService.getNextChapter(this.seriesId, this.volumeId, this.chapterId, this.readingListId).subscribe(chapterId => {
-        this.nextChapterId = chapterId;
-        this.loadChapter(chapterId, 'Next');
-      });
+      this.requestAdjacentChapter('Next');
       return;
     }
 
@@ -1300,6 +1387,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   }
 
   loadPrevChapter() {
+    if (this.isLoading()) return;
     this.flushScroll();
     if (this.prevPageDisabled) { return; }
 
@@ -1322,10 +1410,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     }
 
     if (this.prevChapterId === CHAPTER_ID_NOT_FETCHED || this.prevChapterId === this.chapterId && !this.prevChapterPrefetched) {
-      this.readerService.getPrevChapter(this.seriesId, this.volumeId, this.chapterId, this.readingListId).subscribe(chapterId => {
-        this.prevChapterId = chapterId;
-        this.loadChapter(chapterId, 'Prev');
-      });
+      this.requestAdjacentChapter('Prev');
     } else {
       this.loadChapter(this.prevChapterId, 'Prev');
     }
@@ -1450,15 +1535,33 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.loadPage();
   }
 
+  private invalidatePage() {
+    this.clearTimeout(this.delayedScrollEventTimeout);
+    this.pageRevision++;
+    this.scrollRevision++;
+    this.hasDelayedScroll = false;
+    this.pageChanged.next();
+  }
+
   loadPage(part?: string | undefined, scrollTop?: number | undefined, pageTurn = false) {
     this.progress.cancelScroll();
+    this.invalidatePage();
+    const revision = this.pageRevision;
+    const isCurrent = () => !this.destroyRef.destroyed && this.pageRevision === revision;
     this.saveAfterPageTurn = pageTurn;
     this.lastSeenScrollPartPath = part ?? '';
 
     this.isLoading.set(true);
     this.cdRef.markForCheck();
 
-    this.bookService.getBookPage(this.chapterId, this.pageNum()).subscribe(content => {
+    this.bookService.getBookPage(this.chapterId, this.pageNum()).pipe(
+      takeUntil(this.pageChanged),
+      takeUntilDestroyed(this.destroyRef),
+      catchError(() => {
+        this.closeReader();
+        return EMPTY;
+      })
+    ).subscribe(content => {
       this.isSingleImagePage = this.checkSingleImagePage(content); // This needs be performed before we set this.page to avoid image jumping
       this.updateSingleImagePageStyles();
 
@@ -1468,6 +1571,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       this.setupObservers();
 
       afterFrame(() => {
+        if (!isCurrent()) return;
         this.addLinkClickHandlers();
         this.applyPageStyles(this.pageStyles());
 
@@ -1477,6 +1581,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
             .filter(img => !img.complete)
             .map(img => new Promise(resolve => { img.onload = img.onerror = resolve; })))
             .then(() => {
+              if (!isCurrent()) return;
               this.setupPage(part, scrollTop);
               this.updateImageSizes();
               this.injectImageBookmarkIndicators();
@@ -1687,21 +1792,26 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.isLoading.set(false);
     this.cdRef.markForCheck();
 
-    this.annotationService.getAllAnnotations(this.chapterId).subscribe(_ => {
+    this.annotationService.getAllAnnotations(this.chapterId).pipe(
+      takeUntil(this.pageChanged),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(_ => {
       this.setupAnnotationElements();
     });
   }
 
   private scroll(lambda: () => void) {
-    if (this.hasDelayedScroll) console.warn("Another scroll operation is still pending while this scroll function is being called again");
+    const revision = ++this.scrollRevision;
     this.hasDelayedScroll = true;
 
     // `afterFrame() + setTimeout()` can likely be replaced with `requestAnimationFrame()` instead
     afterFrame(() => {
       setTimeout(() => {
+        if (this.destroyRef.destroyed || revision !== this.scrollRevision) return;
         this.hasDelayedScroll = false;
         lambda();
         afterFrame(() => {
+          if (this.destroyRef.destroyed || revision !== this.scrollRevision) return;
           const save = this.saveAfterPageTurn;
           this.saveAfterPageTurn = false;
           this.handleScrollEvent(!save);
@@ -1826,6 +1936,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   }
 
   prevPage() {
+    if (this.isLoading()) return;
     const oldPageNum = this.pageNum();
 
     this.pagingDirection = PAGING_DIRECTION.BACKWARDS;
@@ -1875,6 +1986,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   }
 
   nextPage(event?: any) {
+    if (this.isLoading()) return;
     if (event) {
       event.stopPropagation();
       event.preventDefault();

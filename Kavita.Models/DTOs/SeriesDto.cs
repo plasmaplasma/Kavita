@@ -101,6 +101,7 @@ public sealed record SeriesDto : IHasReadTimeEstimate, IHasMetadataIds, IHasCove
     /// <inheritdoc cref="Kavita.Models.Entities.Series.MetadataProviderOverride"/>
     [EnumDataType(typeof(MetadataProvider))]
     public MetadataProvider? MetadataProviderOverride { get; set; }
+    public EpubOrganization EpubOrganization { get; set; }
     #endregion
 
     #region Metadata

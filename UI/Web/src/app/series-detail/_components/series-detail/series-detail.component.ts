@@ -1,3 +1,5 @@
+import {ChapterIndexEntry} from '../../../_models/series-detail/chapter-index';
+import {ChapterIndexComponent} from '../../../shared/chapter-index/chapter-index.component';
 import {DOCUMENT, Location, NgClass, NgStyle, NgTemplateOutlet} from '@angular/common';
 import {DownloadEntityType} from '../../../shared/_models/download-queue-item';
 import {
@@ -152,7 +154,7 @@ const READING_HISTORY_PAGE_SIZE = 10;
   templateUrl: './series-detail.component.html',
   styleUrls: ['./series-detail.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CardActionablesComponent, NgStyle,
+  imports: [ChapterIndexComponent, CardActionablesComponent, NgStyle,
     NgbTooltip, NgbDropdown, NgbDropdownToggle, NgbDropdownMenu,
     NgbDropdownItem, BulkOperationsComponent,
     NgbNav, NgbNavItem, NgbNavLink, NgbNavContent, VirtualScrollerComponent, SeriesCardComponent, ExternalSeriesCardComponent, NgbNavOutlet, NgbPopover, KavitaplusTooltipComponent,
@@ -273,10 +275,16 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
   isScrobbling = signal<boolean>(true);
   showScrobbleControls = computed(() => this.licenseService.hasActiveLicense() && this.libraryAllowsScrobbling());
 
+  protected readonly chapterIndex = signal<ChapterIndexEntry[] | null>(null);
   currentlyReadingChapter = signal<Chapter | null>(null);
   continueReadingTitle = computed(() => {
     const currentlyReadingChp = this.currentlyReadingChapter();
     if (currentlyReadingChp === null || !this.hasReadingProgress()) return '';
+
+    const indexed = this.chapterIndex()?.find(e => e.id === currentlyReadingChp.id);
+    if (indexed) {
+      return indexed.number ? translate('common.chapter-num-shorthand', {num: indexed.number}) : indexed.title;
+    }
 
     if (!currentlyReadingChp.isSpecial) {
       const vol = this.volumes().filter(v => v.id === currentlyReadingChp.volumeId);
@@ -356,6 +364,8 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
     return actions;
   });
   totalSize = computed(() => {
+    const index = this.chapterIndex();
+    if (index) return index.reduce((total, entry) => total + entry.bytes, 0);
     const seen = new Set<number>();
     let total = 0;
 
@@ -691,10 +701,11 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
       this.loadPlusMetadata(this.seriesId(), this.library().type);
     }
 
-    this.seriesService.getSeriesDetail(this.seriesId()).pipe(catchError(_ => {
+    this.seriesService.getSeriesDetail(seriesId, true).pipe(catchError(_ => {
       this.router.navigateByUrl('/home');
       return of(null);
     })).subscribe(detail => {
+      if (seriesId !== this.seriesId()) return;
       if (detail == null) {
         this.router.navigateByUrl('/home');
         return;
@@ -703,12 +714,14 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
       this.unreadCount.set(detail.unreadCount);
       this.totalCount.set(detail.totalCount);
 
+      this.chapterIndex.set(detail.chapterIndex ?? null);
       this.specials.set(detail.specials);
       this.chapters.set(detail.chapters);
       this.volumes.set(detail.volumes);
       this.storylineChapters.set(detail.storylineChapters);
 
-      if (!this.router.url.includes('#')) {
+      if (!this.router.url.includes('#') ||
+          (this.chapterIndex() && [Tabs.Volumes, Tabs.Storyline, Tabs.Specials].includes(this.activeTabId))) {
         this.updateSelectedTab();
       } else if (this.activeTabId != Tabs.Storyline) {
         // Validate that the tab we are selected is still there (in case this comes from a messageHub)
@@ -723,7 +736,7 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
             if (this.volumes().length === 0) this.updateSelectedTab();
             break;
           case Tabs.Chapters:
-            if (this.chapters().length === 0) this.updateSelectedTab();
+            if (!this.chapterIndex() && this.chapters().length === 0) this.updateSelectedTab();
             break;
           case Tabs.Recommendations:
             if (!this.hasRecommendations()) this.updateSelectedTab();
@@ -821,6 +834,12 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
    * This assumes loadPage() has already primed all the calculations and state variables. Do not call directly.
    */
   updateSelectedTab() {
+    if (this.chapterIndex()) {
+      this.activeTabId = Tabs.Chapters;
+      this.updateUrl(this.activeTabId);
+      this.cdRef.markForCheck();
+      return;
+    }
     const libType = this.libraryType();
     // Book libraries only have Volumes or Specials enabled
     if (libType === LibraryType.Book || libType === LibraryType.LightNovel) {

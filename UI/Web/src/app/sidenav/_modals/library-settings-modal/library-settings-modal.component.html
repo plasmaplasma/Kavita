@@ -192,6 +192,19 @@
       <li [ngbNavItem]="Tabs.Advanced" [disabled]="isAddLibrary() && setupStep() < StepID.Advanced">
         <a ngbNavLink>{{Tabs.Advanced | tabTitle}}</a>
         <ng-template ngbNavContent>
+          @if (formGroup.type().value() === LibraryType.Book || formGroup.type().value() === LibraryType.LightNovel) {
+            <div class="row g-0 mt-4 mb-4">
+              <app-setting-switch [title]="t('epub-chapters')" [subtitle]="t('epub-chapters-help')">
+                <ng-template>
+                  <div class="form-check form-switch float-end">
+                    <input type="checkbox" role="switch" class="form-check-input" [attr.aria-label]="t('epub-chapters')"
+                           [formField]="formGroup.epubsAsChapters">
+                  </div>
+                </ng-template>
+              </app-setting-switch>
+            </div>
+          }
+
           <div class="row g-0 mt-4 mb-4">
             <app-setting-switch [title]="t('remove-prefix-for-sortname-label')" [subtitle]="t('remove-prefix-for-sortname-tooltip')">
               <ng-template>
