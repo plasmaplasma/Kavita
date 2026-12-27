@@ -522,7 +522,6 @@ public class SeriesController(
     public async Task<ActionResult<IReadOnlyList<ChapterIndexEntryDto>>> GetChapterIndex(int seriesId)
     {
         var ct = HttpContext.RequestAborted;
-        if (!await unitOfWork.UserRepository.HasAccessToSeries(UserId, seriesId, ct)) return Forbid();
         return Ok(await unitOfWork.ChapterRepository.GetChapterIndexAsync(seriesId, UserId, ct));
     }
 

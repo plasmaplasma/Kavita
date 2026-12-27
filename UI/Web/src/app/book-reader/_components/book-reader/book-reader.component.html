@@ -113,6 +113,20 @@
                 <i class="fa-solid fa-highlighter" aria-hidden="true"></i>
                 <span class="visually-hidden">{{t('annotations-alt')}}</span>
               </button>
+              @if (!readingListMode) {
+                @if (canReturnToChapter) {
+                  <button type="button" class="btn btn-secondary btn-icon me-1" [ngbTooltip]="t('return-chapter')"
+                          [disabled]="isLoading()" (click)="returnToChapter()">
+                    <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+                    <span class="visually-hidden">{{t('return-chapter')}}</span>
+                  </button>
+                }
+                <button type="button" class="btn btn-secondary btn-icon me-1" [ngbTooltip]="t('series-index')"
+                        [disabled]="isLoading() || indexLoading()" (click)="openIndex(indexDialog)">
+                  <i class="fa-solid fa-list-ol" aria-hidden="true"></i>
+                  <span class="visually-hidden">{{t('series-index')}}</span>
+                </button>
+              }
               <button class="btn btn-secondary btn-icon me-1" [ngbTooltip]="t('toc-alt')" (click)="viewToCDrawer()">
                 <i class="fa-regular fa-rectangle-list" aria-hidden="true"></i>
                 <span class="visually-hidden">{{t('toc-alt')}}</span>
@@ -186,3 +200,18 @@
     </ng-template>
   </ng-container>
 </div>
+
+<ng-template #indexDialog let-modal>
+  <ng-container *transloco="let t; prefix: 'chapter-index'">
+    <div class="modal-header">
+      <h2 class="modal-title h5" id="chapter-index-title">{{t('title')}}</h2>
+      <button type="button" class="btn-close" [attr.aria-label]="t('close')" (click)="modal.dismiss()"></button>
+    </div>
+    <div class="modal-body py-0">
+      @if (indexEntries(); as entries) {
+        <app-chapter-index [entries]="entries" [seriesId]="seriesId" [currentId]="chapterId"
+                           (openEntry)="modal.close($event)" />
+      }
+    </div>
+  </ng-container>
+</ng-template>

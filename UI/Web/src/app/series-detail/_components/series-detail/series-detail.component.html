@@ -280,6 +280,21 @@
             </li>
           }
 
+          @if (chapterIndex(); as entries) {
+            <li [ngbNavItem]="Tabs.Chapters">
+              <a ngbNavLink>
+                {{t('chapter-list')}}
+                <span class="badge rounded-pill text-bg-secondary">{{entries.length}}</span>
+              </a>
+              <ng-template ngbNavContent>
+                <app-chapter-index [entries]="entries" [seriesId]="seriesId()" [selectable]="true"
+                                   [currentId]="currentlyReadingChapter()?.id ?? undefined"
+                                   (openEntry)="readerService.readChapter(libraryId(), seriesId(), $event)"
+                                   (changed)="loadPageSource.next(false)" />
+              </ng-template>
+            </li>
+          }
+
           @if (showChapterTab()) {
             <li [ngbNavItem]="Tabs.Chapters">
               <a ngbNavLink>

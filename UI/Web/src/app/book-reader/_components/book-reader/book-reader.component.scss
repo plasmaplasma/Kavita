@@ -107,6 +107,14 @@ $action-bar-height: 2.375rem;
 
   .right-group {
     justify-self: end;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  .right-group > button {
+    flex-shrink: 0;
   }
 }
 

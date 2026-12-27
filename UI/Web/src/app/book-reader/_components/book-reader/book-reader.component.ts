@@ -1,3 +1,5 @@
+import {ChapterIndexEntry} from '../../../_models/series-detail/chapter-index';
+import {ChapterIndexComponent} from '../../../shared/chapter-index/chapter-index.component';
 import {EpubProgress} from './epub-progress';
 import {
   AfterViewChecked,
@@ -21,6 +23,7 @@ import {
   signal,
   Signal,
   viewChild,
+  TemplateRef,
   ViewContainerRef
 } from '@angular/core';
 import {DOCUMENT, NgClass, NgStyle, NgTemplateOutlet, PercentPipe} from '@angular/common';
@@ -30,7 +33,7 @@ import {EMPTY, firstValueFrom, forkJoin, fromEvent, merge, of, switchMap} from '
 import {catchError, debounceTime, distinctUntilChanged, filter, take, tap} from 'rxjs/operators';
 import {takeUntilDestroyed} from "@angular/core/rxjs-interop";
 import {Tooltip} from 'bootstrap';
-import {NgbTooltip} from '@ng-bootstrap/ng-bootstrap';
+import {NgbModal, NgbTooltip} from '@ng-bootstrap/ng-bootstrap';
 import {BookLineOverlayComponent} from "../book-line-overlay/book-line-overlay.component";
 import {BookInfo} from "../../_models/book-info";
 import {translate, TranslocoDirective} from "@jsverse/transloco";
@@ -140,7 +143,7 @@ const KEYBIND_TARGETS = [
   templateUrl: './book-reader.component.html',
   styleUrls: ['./book-reader.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [NgTemplateOutlet, NgStyle, NgClass, NgbTooltip,
+  imports: [ChapterIndexComponent, NgTemplateOutlet, NgStyle, NgClass, NgbTooltip,
     BookLineOverlayComponent, TranslocoDirective, ColumnLayoutClassPipe,
     WritingStyleClassPipe, ReadTimeLeftPipe, PercentPipe, NgxSliderModule],
   providers: [EpubReaderSettingsService, LayoutMeasurementService, ReaderProgressService, ReadingProfileSessionService],
@@ -151,6 +154,10 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   private readonly router = inject(Router);
   private readonly seriesService = inject(SeriesService);
   private readonly readerService = inject(ReaderService);
+  private readonly modalService = inject(NgbModal);
+  protected readonly indexEntries = signal<ChapterIndexEntry[] | null>(null);
+  protected readonly indexLoading = signal(false);
+  private readonly chapterHistory: ProgressBookmark[] = [];
   private readonly readerProgressService = inject(ReaderProgressService);
   private readonly progress = new EpubProgress();
   private saveAfterPageTurn = false;
@@ -702,6 +709,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.keyBindService.registerListener(
       this.destroyRef,
       async (e) => {
+        if (this.modalService.hasOpenModals()) return;
         const activeElement = this.document.activeElement as HTMLElement;
         const isInputFocused = activeElement.tagName === 'INPUT'
           || activeElement.tagName === 'TEXTAREA' ||
@@ -759,7 +767,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.keyBindService.registerListener(
       this.destroyRef,
       () => {
-        this.toggleDrawer();
+        if (!this.modalService.hasOpenModals()) this.toggleDrawer();
       },
       [KeyBindTarget.NavigateToSettings]
     );
@@ -1046,7 +1054,11 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       .subscribe();
   }
 
-  async init(firstLoad: boolean) {
+  async init(firstLoad: boolean, restore?: ProgressBookmark) {
+    this.nextPageDisabled = false;
+    this.prevPageDisabled = false;
+    this.prevChapterPrefetched = false;
+    this.adhocPageHistory = new Stack<HistoryPoint>();
     this.nextChapterId = CHAPTER_ID_NOT_FETCHED;
     this.prevChapterId = CHAPTER_ID_NOT_FETCHED;
     this.nextChapterDisabled = false;
@@ -1103,7 +1115,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       }).subscribe({
         next: ({chapter, progress, chapters}) => {
           this.authorText.set(chapter.writers.map(p => p.name).join(', '));
-          this.setupBookReader(chapter, progress, chapters, firstLoad);
+          this.setupBookReader(chapter, progress, chapters, firstLoad, restore);
         },
         error: () => {
           setTimeout(() => {
@@ -1114,20 +1126,16 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     });
   }
 
-  private setupBookReader(chapter: Chapter, progress: ProgressBookmark, chapters: BookChapterItem[], firstLoad: boolean) {
+  private setupBookReader(chapter: Chapter, progress: ProgressBookmark, chapters: BookChapterItem[], firstLoad: boolean, restore?: ProgressBookmark) {
     this.chapter = chapter;
     this.volumeId = chapter.volumeId;
     this.chapters = chapters;
     this.maxPages.set(chapter.pages);
     this.progress.open(progress.pageNum, chapter.pages);
-    this.lastSeenScrollPartPath = '';
-    this.setPageNum(progress.pageNum);
+    const location = restore?.chapterId === chapter.id ? restore : progress;
+    this.lastSeenScrollPartPath = location.bookScrollId ?? '';
+    this.setPageNum(location.pageNum);
     this.cdRef.markForCheck();
-
-    if (progress.bookScrollId) {
-      // Don't descope here as document hasn't loaded
-      this.lastSeenScrollPartPath = progress.bookScrollId;
-    }
 
     this.libraryService.getLibraryType(this.libraryId).subscribe(type => {
       this.libraryType = type;
@@ -1136,9 +1144,13 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     if (this.pageNum() >= this.maxPages()) {
       const newPageNum = firstLoad ? this.maxPages() - 1 : 0;
       this.pageNum.set(newPageNum);
+      if (!firstLoad) this.lastSeenScrollPartPath = '';
     }
 
-    this.readerService.getNextChapter(this.seriesId, this.volumeId, this.chapterId, this.readingListId).subscribe(chapterId => {
+    this.readerService.getNextChapter(this.seriesId, this.volumeId, this.chapterId, this.readingListId).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(chapterId => {
+      if (this.chapterId !== chapter.id) return;
       this.nextChapterId = chapterId;
       if (chapterId === CHAPTER_ID_DOESNT_EXIST || chapterId === this.chapterId) {
         this.nextChapterDisabled = true;
@@ -1146,7 +1158,10 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
         return;
       }
     });
-    this.readerService.getPrevChapter(this.seriesId, this.volumeId, this.chapterId, this.readingListId).subscribe(chapterId => {
+    this.readerService.getPrevChapter(this.seriesId, this.volumeId, this.chapterId, this.readingListId).pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(chapterId => {
+      if (this.chapterId !== chapter.id) return;
       this.prevChapterId = chapterId;
       if (chapterId === CHAPTER_ID_DOESNT_EXIST || chapterId === this.chapterId) {
         this.prevChapterDisabled = true;
@@ -1165,7 +1180,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       });
     } else {
       // Check if user progress has part, if so load it so we scroll to it
-      this.loadPage(progress.bookScrollId || undefined);
+      this.loadPage(this.lastSeenScrollPartPath || undefined);
       this.readerService.enableWakeLock(this.reader().nativeElement);
     }
   }
@@ -1276,6 +1291,56 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       this.imageBookmarks.set(res);
       this.injectImageBookmarkIndicators(true);
     });
+  }
+
+  protected openIndex(template: TemplateRef<unknown>) {
+    if (this.readingListMode || this.isLoading() || this.indexLoading() || this.modalService.hasOpenModals()) return;
+    this.flushScroll();
+    const seriesId = this.seriesId;
+    const chapterId = this.chapterId;
+    this.indexLoading.set(true);
+    this.seriesService.getChapterIndex(seriesId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: entries => {
+        this.indexLoading.set(false);
+        if (this.seriesId !== seriesId || this.chapterId !== chapterId || this.isLoading()) return;
+        this.indexEntries.set(entries);
+        const modal = this.modalService.open(template, {size: 'lg', scrollable: true, ariaLabelledBy: 'chapter-index-title'});
+        modal.closed.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((entry: ChapterIndexEntry) => {
+          if (entry.id === this.chapterId || !entries.some(e => e.id === entry.id)) return;
+          this.chapterHistory.push({
+            chapterId: this.chapterId,
+            pageNum: this.pageNum(),
+            bookScrollId: this.readerService.descopeBookReaderXpath(this.lastSeenScrollPartPath)
+          });
+          this.jumpToChapter(entry.id);
+        });
+        modal.hidden.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.indexEntries.set(null));
+      },
+      error: () => {
+        this.indexLoading.set(false);
+        this.toastr.error(translate('chapter-index.load-error'));
+      }
+    });
+  }
+
+  protected get canReturnToChapter() {
+    return this.chapterHistory.length > 0;
+  }
+
+  protected returnToChapter() {
+    if (this.isLoading()) return;
+    const location = this.chapterHistory.pop();
+    if (location) this.jumpToChapter(location.chapterId, location);
+  }
+
+  private jumpToChapter(id: number, restore?: ProgressBookmark) {
+    this.flushScroll();
+    this.isLoading.set(true);
+    this.chapterId = id;
+    this.continuousChaptersStack = new Stack<number>();
+    this.continuousChaptersStack.push(id);
+    this.scrollService.unlock();
+    void this.init(false, restore);
   }
 
   loadNextChapter() {

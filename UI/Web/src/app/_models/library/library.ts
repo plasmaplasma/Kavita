@@ -39,6 +39,7 @@ export interface Library extends LiteLibrary, IHasCover {
     allowMetadataMatching: boolean;
     enableMetadata: boolean;
     removePrefixForSortName: boolean;
+    epubsAsChapters?: boolean;
     collapseSeriesRelationships: boolean;
     inheritWebLinksFromFirstChapter: boolean;
     defaultLanguage: string;

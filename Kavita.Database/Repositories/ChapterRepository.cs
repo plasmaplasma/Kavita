@@ -43,7 +43,8 @@ public class ChapterRepository(DataContext context, IMapper mapper) : IChapterRe
                     : c.Volume.MinNumber == ParserConstants.LooseLeafVolumeNumber ||
                       c.Volume.MinNumber == ParserConstants.SpecialVolumeNumber
                         ? string.Empty : c.Volume.LookupName,
-                c.TitleName != string.Empty ? c.TitleName : c.Title ?? string.Empty,
+                !string.IsNullOrEmpty(c.TitleName) ? c.TitleName :
+                    c.Files.OrderBy(f => f.Id).Select(f => f.FileName).FirstOrDefault() ?? c.Title ?? string.Empty,
                 c.IsSpecial,
                 c.Files.Count,
                 c.Files.Sum(f => (long?)f.Bytes) ?? 0,

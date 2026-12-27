@@ -12,6 +12,18 @@
 
     @if (series()) {
       <ng-template [appEditTab]="Tabs.General">
+        @if (supportsChapterMode()) {
+          <div class="mb-3">
+            <label class="form-label" for="epub-organization">{{t('epub-organization')}}</label>
+            <select id="epub-organization" class="form-select" [formField]="formGroup.epubOrganization"
+                    aria-describedby="epub-organization-help">
+              <option [value]="EpubOrganization.Inherit">{{t('epub-inherit')}}</option>
+              <option [value]="EpubOrganization.Books">{{t('epub-books')}}</option>
+              <option [value]="EpubOrganization.Chapters">{{t('epub-chapters')}}</option>
+            </select>
+            <div id="epub-organization-help" class="form-text">{{t('epub-help')}}</div>
+          </div>
+        }
         <div class="row">
           <div class="mb-3" style="width: 100%">
             <app-setting-item [title]="t('name-label')" [toggleOnViewClick]="false" [showEdit]="false" [control]="formGroup.name">

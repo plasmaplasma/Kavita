@@ -131,6 +131,7 @@ interface FormModel {
   collapseSeriesRelationships: boolean;
   enableMetadata: boolean;
   removePrefixForSortName: boolean;
+  epubsAsChapters: boolean;
   inheritWebLinksFromFirstChapter: boolean;
   defaultLanguage: string;
   metadataProvider: MetadataProvider;
@@ -209,6 +210,7 @@ export class LibrarySettingsModalComponent implements OnInit {
     metadataProvider: MetadataProvider.Mangabaka,
     name: "",
     removePrefixForSortName: false,
+    epubsAsChapters: false,
     type: LibraryType.Manga
   });
   formGroup = form(this.formModel, path => {
@@ -442,6 +444,7 @@ export class LibrarySettingsModalComponent implements OnInit {
       metadataProvider: library.metadataProvider,
       name: library.name,
       removePrefixForSortName: library.removePrefixForSortName,
+      epubsAsChapters: library.epubsAsChapters ?? false,
       type: library.type,
     });
   }

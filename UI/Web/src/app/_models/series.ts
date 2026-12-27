@@ -6,6 +6,12 @@ import {IHasProgress} from "./common/i-has-progress";
 import {IHasMetadataIds} from "./common/i-has-metadata-ids";
 import {MetadataProvider} from "./kavitaplus/metadata-provider.enum";
 
+export enum EpubOrganization {
+  Inherit = 0,
+  Books = 1,
+  Chapters = 2
+}
+
 export interface Series extends IHasCover, IHasReadingTime, IHasProgress, IHasMetadataIds {
   id: number;
   name: string;
@@ -95,4 +101,5 @@ export interface Series extends IHasCover, IHasReadingTime, IHasProgress, IHasMe
    * Undefined/null means the Series inherits the Library's default provider.
    */
   metadataProviderOverride?: MetadataProvider | null;
+  epubOrganization?: EpubOrganization;
 }

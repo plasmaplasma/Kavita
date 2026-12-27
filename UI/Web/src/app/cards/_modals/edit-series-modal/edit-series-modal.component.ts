@@ -63,7 +63,7 @@ import {PublicationStatusDto} from "../../../_models/metadata/publication-status
 import {SeriesMetadata} from "../../../_models/metadata/series-metadata";
 import {LooseLeafOrDefaultNumber, SpecialVolumeNumber} from "../../../_models/chapter";
 import {Language} from "../../../_models/metadata/language";
-import {Series} from "../../../_models/series";
+import {EpubOrganization, Series} from "../../../_models/series";
 import {Tag} from "../../../_models/tag";
 import {AllMetadataProviders, MetadataProvider} from "../../../_models/kavitaplus/metadata-provider.enum";
 import {TimeDifferencePipe} from "../../../_pipes/time-difference.pipe";
@@ -99,6 +99,7 @@ interface FormModel extends IHasMetadataIds {
   rating: number;
   coverImage: string;
   metadataProviderOverride: string;
+  epubOrganization: string;
   metadata: MetadataFormModel;
 }
 
@@ -165,6 +166,7 @@ export class EditSeriesModalComponent implements OnInit {
     sortName: '',
     rating: 0,
     metadataProviderOverride: '',
+    epubOrganization: String(EpubOrganization.Inherit),
     aniListId: 0,
     malId: 0,
     hardcoverId: 0,
@@ -273,6 +275,7 @@ export class EditSeriesModalComponent implements OnInit {
       sortName: series.sortName,
       rating: series.userRating,
       metadataProviderOverride: series.metadataProviderOverride?.toString() ?? '',
+      epubOrganization: String(series.epubOrganization ?? EpubOrganization.Inherit),
       aniListId: series.aniListId,
       malId: series.malId,
       hardcoverId: series.hardcoverId,
@@ -397,6 +400,7 @@ export class EditSeriesModalComponent implements OnInit {
     const seriesPayload = {
       ...this.series(),
       ...model,
+      epubOrganization: Number(model.epubOrganization) as EpubOrganization,
       metadataProviderOverride: model.metadataProviderOverride === '' ? null : parseInt(model.metadataProviderOverride, 10) as MetadataProvider
     };
     writeFieldLocks(seriesPayload, this.locks);
@@ -484,6 +488,10 @@ export class EditSeriesModalComponent implements OnInit {
 
   protected readonly LooseLeafOrDefaultNumber = LooseLeafOrDefaultNumber;
   protected readonly MangaFormat = MangaFormat;
+  protected readonly EpubOrganization = EpubOrganization;
+  protected readonly supportsChapterMode = computed(() =>
+    this.series().format === MangaFormat.EPUB &&
+    (this.libraryType() === LibraryType.Book || this.libraryType() === LibraryType.LightNovel));
   protected readonly Tabs = Tabs;
   protected readonly PersonRole = PersonRole;
   protected readonly Action = Action;
