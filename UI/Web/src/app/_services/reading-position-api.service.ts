@@ -10,9 +10,9 @@ export class ReadingPositionApiService {
   private readonly baseUrl = environment.apiUrl;
 
   saveEpubProgress(save: EpubProgressSave, lastModifiedUtc: string) {
-    const {libraryId, seriesId, volumeId, chapterId, page, bookScrollId} = save;
+    const {libraryId, seriesId, volumeId, chapterId, page, bookScrollId, epubPassageKey} = save;
     return this.httpClient.post<{accepted: boolean, lastModifiedUtc?: string}>(this.baseUrl + 'reader/epub-progress', {
-      position: {libraryId, seriesId, volumeId, chapterId, pageNum: page, bookScrollId, lastModifiedUtc},
+      position: {libraryId, seriesId, volumeId, chapterId, pageNum: page, bookScrollId, epubPassageKey, lastModifiedUtc},
       pages: save.pages, contentHash: save.epubContentHash
     });
   }
