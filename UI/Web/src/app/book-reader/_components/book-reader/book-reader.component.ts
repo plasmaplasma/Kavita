@@ -1,3 +1,4 @@
+import {EpubProgress} from './epub-progress';
 import {
   AfterViewChecked,
   AfterViewInit,
@@ -151,6 +152,8 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   private readonly seriesService = inject(SeriesService);
   private readonly readerService = inject(ReaderService);
   private readonly readerProgressService = inject(ReaderProgressService);
+  private readonly progress = new EpubProgress();
+  private saveAfterPageTurn = false;
   private readonly profileSession = inject(ReadingProfileSessionService);
   private readonly epubHighlightService = inject(EpubHighlightService);
   private readonly renderer = inject(Renderer2);
@@ -493,7 +496,8 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
 
 
   isNextPageDisabled() {
-    return (this.nextPageDisabled || this.nextChapterId === CHAPTER_ID_DOESNT_EXIST) && this.isOnLastPage();
+    return (this.nextPageDisabled || this.nextChapterId === CHAPTER_ID_DOESNT_EXIST)
+      && this.isOnLastPage() && (this.progress.completed || this.incognitoMode());
   }
 
   private isOnLastPage() {
@@ -773,11 +777,28 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
 
 
     // check scroll offset and if offset is after any of the "id" markers, save progress
-    fromEvent(this.reader().nativeElement, 'scroll')
+    const viewport: HTMLElement = this.reader().nativeElement;
+    merge(
+      fromEvent<WheelEvent>(viewport, 'wheel').pipe(filter(event => !event.ctrlKey)),
+      fromEvent(viewport, 'touchmove'),
+      fromEvent<PointerEvent>(viewport, 'pointermove').pipe(filter(event => event.buttons === 1)),
+      fromEvent<KeyboardEvent>(viewport, 'keydown').pipe(
+        filter(event => ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key))),
+    ).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (!this.isLoading() && !this.hasDelayedScroll && this.layoutMode() === BookPageLayoutMode.Default) {
+        this.progress.beginScroll(this.readingOffset());
+      }
+    });
+
+    fromEvent(this.document, 'visibilitychange').pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.document.hidden) this.flushScroll();
+    });
+
+    fromEvent(viewport, 'scroll')
       .pipe(
         debounceTime(200),
         filter(_ => !this.isLoading()),
-        tap(_ => this.handleScrollEvent()),
+        tap(_ => this.flushScroll()),
         takeUntilDestroyed(this.destroyRef))
       .subscribe();
 
@@ -864,12 +885,12 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   /**
    * Updates the TOC current page anchor, last scene path and saves progress
    */
-  handleScrollEvent(bypassSave: boolean = false) {
+  handleScrollEvent(bypassSave = false, forward = false) {
     // If a scroll is pending (e.g. initial load), do not update/save progress based on the intermediate scroll position
     // (e.g. top of page). Delay the progress event until the pending scroll finished.
     if (this.hasDelayedScroll) {
       this.clearTimeout(this.delayedScrollEventTimeout); // clear to avoid multiple triggers
-      this.delayedScrollEventTimeout = setTimeout(() => this.handleScrollEvent(bypassSave), SCROLL_DELAY);
+      this.delayedScrollEventTimeout = setTimeout(() => this.handleScrollEvent(bypassSave, forward), SCROLL_DELAY);
       return;
     }
 
@@ -895,8 +916,8 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       this.lastSeenScrollPartPath = xpath; // Keep this scoped so we can appropriately handle before saving
     }
 
-    if (this.lastSeenScrollPartPath !== '' && !bypassSave) {
-      this.saveProgress();
+    if (!bypassSave && (xpath || forward)) {
+      this.saveProgress(forward && this.isOnLastPage() && this.isScrolledToEnd());
 
       if (this.debugMode()) {
         this.logSelectedElement();
@@ -905,23 +926,30 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     }
   }
 
-  saveProgress() {
-    if (!this.incognitoMode()) {
-      let tempPageNum = this.pageNum();
-      if (this.pageNum() == this.maxPages() - 1) {
-        tempPageNum = this.pageNum() + 1;
-      }
+  private readingOffset(): number {
+    const viewport = this.reader().nativeElement;
+    return this.writingStyle() === WritingStyle.Vertical ? -viewport.scrollLeft : viewport.scrollTop;
+  }
 
-      this.readerProgressService.save({
-        libraryId: this.libraryId,
-        seriesId: this.seriesId,
-        volumeId: this.volumeId,
-        chapterId: this.chapterId,
-        page: tempPageNum,
-        bookScrollId: this.readerService.descopeBookReaderXpath(this.lastSeenScrollPartPath),
-      });
-    }
+  private flushScroll() {
+    if (this.isLoading() || this.hasDelayedScroll) return;
+    const direction = this.progress.consumeScroll(this.readingOffset());
+    this.handleScrollEvent(direction === null, direction === 'forward');
+  }
 
+  private saveProgress(atEnd = false) {
+    if (this.incognitoMode() || this.isLoading()) return;
+    const page = this.progress.record(this.pageNum(), this.maxPages(), atEnd);
+    if (page === null || (page === 0 && !this.lastSeenScrollPartPath)) return;
+
+    this.readerProgressService.save({
+      libraryId: this.libraryId,
+      seriesId: this.seriesId,
+      volumeId: this.volumeId,
+      chapterId: this.chapterId,
+      page,
+      bookScrollId: this.readerService.descopeBookReaderXpath(this.lastSeenScrollPartPath),
+    });
   }
 
   ngOnDestroy(): void {
@@ -1091,6 +1119,8 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.volumeId = chapter.volumeId;
     this.chapters = chapters;
     this.maxPages.set(chapter.pages);
+    this.progress.open(progress.pageNum, chapter.pages);
+    this.lastSeenScrollPartPath = '';
     this.setPageNum(progress.pageNum);
     this.cdRef.markForCheck();
 
@@ -1106,7 +1136,6 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     if (this.pageNum() >= this.maxPages()) {
       const newPageNum = firstLoad ? this.maxPages() - 1 : 0;
       this.pageNum.set(newPageNum);
-      this.saveProgress();
     }
 
     this.readerService.getNextChapter(this.seriesId, this.volumeId, this.chapterId, this.readingListId).subscribe(chapterId => {
@@ -1142,6 +1171,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   }
 
   onResize(){
+    this.progress.cancelScroll();
     // Update the window Height
     this.updateWidthAndHeightCalcs();
     this.updateImageSizes();
@@ -1223,6 +1253,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   }
 
   closeReader() {
+    this.flushScroll();
     this.readerService.closeShortCutModal();
     this.readerService.closeReader(this.libraryId, this.seriesId, this.chapterId, this.readingListMode, this.readingListId);
   }
@@ -1248,6 +1279,12 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   }
 
   loadNextChapter() {
+    if (this.isLoading()) return;
+    if (this.isOnLastPage() && this.isScrolledToEnd()) {
+      this.saveProgress(true);
+    } else {
+      this.flushScroll();
+    }
     if (this.nextPageDisabled) { return; }
     this.isLoading.set(true);
 
@@ -1263,6 +1300,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   }
 
   loadPrevChapter() {
+    this.flushScroll();
     if (this.prevPageDisabled) { return; }
 
     this.isLoading.set(true);
@@ -1412,7 +1450,10 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.loadPage();
   }
 
-  loadPage(part?: string | undefined, scrollTop?: number | undefined) {
+  loadPage(part?: string | undefined, scrollTop?: number | undefined, pageTurn = false) {
+    this.progress.cancelScroll();
+    this.saveAfterPageTurn = pageTurn;
+    this.lastSeenScrollPartPath = part ?? '';
 
     this.isLoading.set(true);
     this.cdRef.markForCheck();
@@ -1660,7 +1701,11 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       setTimeout(() => {
         this.hasDelayedScroll = false;
         lambda();
-        afterFrame(() => this.handleScrollEvent());
+        afterFrame(() => {
+          const save = this.saveAfterPageTurn;
+          this.saveAfterPageTurn = false;
+          this.handleScrollEvent(!save);
+        });
       }, SCROLL_DELAY)
     });
   }
@@ -1826,7 +1871,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
 
     if (oldPageNum === newPageNum) { return; }
 
-    this.loadPage();
+    this.loadPage(undefined, undefined, true);
   }
 
   nextPage(event?: any) {
@@ -1855,7 +1900,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
           this.bookContentElemRef().nativeElement,
           'auto',
           () => {
-            this.handleScrollEvent();
+            this.handleScrollEvent(false, true);
           },
           {
             tolerance: 3,
@@ -1877,7 +1922,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.setPageNum(this.pageNum() + 1);
     if (oldPageNum === this.pageNum()) { return; }
 
-    this.loadPage();
+    this.loadPage(undefined, undefined, true);
   }
 
 

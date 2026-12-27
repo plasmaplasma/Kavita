@@ -157,6 +157,8 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
             if (userProgress == null) continue;
 
             userProgress.PagesRead = 0;
+            userProgress.BookScrollId = null;
+            userProgress.KoboSpan = null;
             userProgress.SeriesId = seriesId;
             userProgress.MarkModified();
 
@@ -223,7 +225,8 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
             var oldProgress = userProgress?.PagesRead ?? 0;
 
             // Don't create an empty progress record if there isn't any progress. This prevents Last Read date from being updated when opening a chapter
-            if (userProgress == null && progressDto.PageNum == 0) return true;
+            if (string.IsNullOrWhiteSpace(progressDto.BookScrollId)) progressDto.BookScrollId = null;
+            if (userProgress == null && progressDto.PageNum == 0 && progressDto.BookScrollId == null) return true;
 
             // If a kobo span is present, always process updates
             if (oldProgress == progressDto.PageNum

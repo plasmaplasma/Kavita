@@ -28,6 +28,20 @@ public class ReadingOrderTests
     }
 
     [Fact]
+    public void ContinuePoint_FirstDocumentPositionIsNotAnUnreadGap()
+    {
+        var chapters = new[]
+        {
+            Chapter(72, 0, pages: 1) with { HasBookPosition = true },
+            Chapter(73, 0, pages: 1) with { HasBookPosition = true },
+            Chapter(74, 0, pages: 1)
+        };
+
+        Assert.Equal(73, ReadingOrder.ContinuePoint(chapters, ReadInOrder(72, 73)));
+        Assert.Equal(72, ReadingOrder.ContinuePoint(chapters, ReadInOrder(73, 72)));
+    }
+
+    [Fact]
     public void ContinuePoint_ReadInOrder_ReturnsNextUnread()
     {
         Assert.Equal(6, ReadingOrder.ContinuePoint(Chapters(10, 1, 2, 3, 4, 5), ReadInOrder(1, 2, 3, 4, 5)));
