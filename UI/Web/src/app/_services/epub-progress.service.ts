@@ -3,12 +3,18 @@ import {DestroyRef, effect, inject, Injectable} from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {translate} from '@jsverse/transloco';
 import {ToastrService} from '@openng/ngx-toastr';
-import {defer, EMPTY, filter, fromEvent, map, of, startWith, Subject, Subscription, take, takeWhile, timeout} from 'rxjs';
+import {defer, EMPTY, filter, forkJoin, fromEvent, map, Observable, of, startWith, Subject, Subscription, take, takeWhile, timeout} from 'rxjs';
 import {ProgressBookmark} from '../_models/readers/progress-bookmark';
 import {EpubProgressSave} from '../_models/readers/progress-save';
 import {ChapterIndexEntry} from '../_models/series-detail/chapter-index';
 import {AccountService} from './account.service';
 import {ReadingPositionApiService} from './reading-position-api.service';
+
+type EpubFile = Pick<ChapterIndexEntry, 'pages' | 'epubContentHash'>;
+
+function sameFile(left: EpubFile, right: EpubFile) {
+  return left.pages === right.pages && (left.epubContentHash ?? null) === (right.epubContentHash ?? null);
+}
 
 interface PendingPosition {
   first: EpubProgressSave;
@@ -75,7 +81,8 @@ export class EpubProgressService {
       if (Array.isArray(journal)) {
         for (const item of journal) {
           if (!this.valid(item?.first) || typeof item.revision !== 'string') continue;
-          if (item.latest && (!this.valid(item.latest) || item.latest.chapterId !== item.first.chapterId)) continue;
+          if (item.latest && (!this.valid(item.latest) || item.latest.chapterId !== item.first.chapterId ||
+              !sameFile(item.first, item.latest))) continue;
           if (!Number.isSafeInteger(item.order)) item.order = ++this.sequence;
           this.sequence = Math.max(this.sequence, item.order);
           if (item.latest) {
@@ -140,26 +147,30 @@ export class EpubProgressService {
     this.toast.warning(translate('book-reader.progress-storage'));
   }
 
-  load(chapterId: number, incognito: boolean) {
-    const source = this.reader.getProgress(chapterId);
+  load<T extends EpubFile>(chapterId: number, incognito: boolean, chapter: Observable<T>) {
+    const source = forkJoin({chapter, progress: this.reader.getProgress(chapterId)});
     if (incognito || !this.connect()) return source;
     const user = this.userId;
     const previous = this.revisions.get(chapterId);
     const queued = this.pending.get(chapterId);
-    return source.pipe(map((position): ProgressBookmark => {
-      if (this.userId !== user) return position;
-      if (queued && this.conflicts.has(chapterId)) return position;
+    return source.pipe(map(result => {
+      if (this.userId !== user) return result;
+      if (queued && this.conflicts.has(chapterId)) return result;
       this.conflicts.delete(chapterId);
       if (this.lastAcknowledged?.chapterId === chapterId) this.lastAcknowledged = undefined;
       const item = this.pending.get(chapterId) ?? queued;
       if (item) {
         const saved = item.latest ?? item.first;
-        return {...position, pageNum: saved.page, bookScrollId: saved.bookScrollId ?? undefined};
+        if (!sameFile(saved, result.chapter)) return result;
+        const progress: ProgressBookmark = {
+          ...result.progress, pageNum: saved.page, bookScrollId: saved.bookScrollId ?? undefined
+        };
+        return {...result, progress};
       }
       if (previous === this.revisions.get(chapterId)) {
-        this.revisions.set(chapterId, position.lastModifiedUtc ?? emptyRevision);
+        this.revisions.set(chapterId, result.progress.lastModifiedUtc ?? emptyRevision);
       }
-      return position;
+      return result;
     }));
   }
 
@@ -167,7 +178,7 @@ export class EpubProgressService {
     if (!this.connect()) return;
     for (const entry of entries) {
       const item = this.pending.get(entry.id);
-      if (item && item.first.pages === entry.pages) {
+      if (item && sameFile(item.first, entry)) {
         const saved = item.latest ?? item.first;
         entry.pagesRead = saved.page;
         entry.hasBookPosition = !!saved.bookScrollId;
@@ -183,10 +194,10 @@ export class EpubProgressService {
     if (this.conflicts.has(id)) return;
     const pending = this.pending.get(id);
     const last = pending?.latest ?? pending?.first ?? this.lastAcknowledged;
-    if (last?.chapterId === id && last.page === save.page && last.pages === save.pages &&
+    if (last?.chapterId === id && last.page === save.page && sameFile(last, save) &&
         last.bookScrollId === save.bookScrollId) return;
     if (pending) {
-      if (pending.first.pages !== save.pages) return;
+      if (!sameFile(pending.first, save)) return;
       pending.latest = save;
       pending.latestOrder = ++this.sequence;
     } else {

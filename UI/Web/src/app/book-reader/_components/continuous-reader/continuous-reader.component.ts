@@ -9,7 +9,7 @@ import {AnnotationService} from '../../../_services/annotation.service';
 import {ToastrService} from '@openng/ngx-toastr';
 import {ContinuousToolsComponent} from './continuous-tools.component';
 import {translate, TranslocoDirective} from '@jsverse/transloco';
-import {forkJoin, map, Subscription, switchMap} from 'rxjs';
+import {forkJoin, map, of, Subscription, switchMap} from 'rxjs';
 import {ReadingListService} from '../../../_services/reading-list.service';
 import {ReadingListWindow, readingListWindow} from './reading-list-window';
 import {MangaFormat} from '../../../_models/manga-format';
@@ -184,7 +184,11 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
         if (!this.incognito()) this.progress.observe(entries);
         this.sequence = new EpubSequence(entries);
         this.entries.set(entries);
-        this.navigate(target, false);
+        const current = entries.find(entry => entry.id === target.chapterId);
+        const location = current && current.pages > 0 && target.pageNum >= current.pages
+          ? {...target, pageNum: current.pages - 1}
+          : target;
+        this.navigate(location, false);
       },
       error: () => this.fail()
     });
@@ -196,8 +200,14 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
   }
 
   protected retryNavigation() {
-    if (this.requested) this.navigate(this.requested, !!this.active());
-    else this.loadIndex(this.snapshot());
+    const target = this.requested ?? this.snapshot();
+    if (this.requested && this.sequence.position(target)) {
+      this.navigate(target, !!this.active());
+      return;
+    }
+    this.flush();
+    this.cancelRequests();
+    this.loadIndex(target);
   }
 
   protected navigate(target: ProgressBookmark, remember = true) {
@@ -424,7 +434,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
     const entry = section.entry;
     const page = complete ? entry.pages : section.page;
     this.progress.save({
-      pages: entry.pages,
+      pages: entry.pages, epubContentHash: entry.epubContentHash,
       libraryId: this.libraryId(), seriesId: this.seriesId(), volumeId: entry.volumeId,
       chapterId: entry.id, page, bookScrollId: location.bookScrollId
     });
@@ -465,13 +475,12 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
     this.navigation = ref.closed.pipe(
       switchMap((entry: ChapterIndexEntry) => {
         this.busy.set(true);
-        return this.progress.load(entry.id, this.incognito());
+        return this.progress.load(entry.id, this.incognito(), of(entry));
       }),
       takeUntilDestroyed(this.destroyRef)
     ).subscribe({
-      next: location => {
-        const entry = this.sequence.entries.find(e => e.id === location.chapterId);
-        if (!entry) {
+      next: ({chapter: entry, progress: location}) => {
+        if (entry.id !== location.chapterId || !this.sequence.entries.includes(entry)) {
           this.fail();
           return;
         }

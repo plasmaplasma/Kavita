@@ -1,5 +1,6 @@
 export interface EpubProgressSave extends ProgressSave {
   pages: number;
+  epubContentHash?: string | null;
 }
 
 export interface ProgressSave {

@@ -4124,6 +4124,7 @@
         "epub-scanning": "Checking EPUB files…",
         "epub-preview-failed": "The preview failed. Check library access and try again.",
         "epub-summary": "{{reused}} unchanged · {{updated}} updated · {{moved}} moved · {{added}} new · {{missing}} unavailable",
+        "epub-page-change": "Pages change from {{before}} to {{after}}. Finished chapters stay read. Positions beyond the new end move to the last page.",
         "epub-details": "Review proposed changes",
         "epub-issues": "The scanner reported {{count}} file issues in these folders.",
         "epub-added": "New",

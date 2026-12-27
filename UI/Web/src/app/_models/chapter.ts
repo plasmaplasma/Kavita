@@ -16,6 +16,7 @@ export const SpecialVolumeNumber = 100000;
 export interface Chapter extends IHasCast, IHasReadingTime, IHasCover, IHasProgress, IHasMetadataIds {
   id: number;
   range: string;
+  epubContentHash?: string | null;
   minNumber: number;
   maxNumber: number;
   files: Array<MangaFile>;

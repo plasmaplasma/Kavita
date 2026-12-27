@@ -20,6 +20,7 @@ public class ChapterDto : IHasReadTimeEstimate, IHasMetadataIds, IHasCoverImageD
 {
     /// <inheritdoc cref="Chapter.Id"/>
     public int Id { get; init; }
+    public string? EpubContentHash { get; init; }
     /// <inheritdoc cref="Chapter.Range"/>
     public string Range { get; init; } = default!;
     /// <inheritdoc cref="JSType.Number"/>

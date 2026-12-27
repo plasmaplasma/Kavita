@@ -234,7 +234,7 @@ public class ProcessSeries(
                 try
                 {
                     stepWatch.Restart();
-                    await unitOfWork.CommitAsync();
+                    await unitOfWork.CommitSeriesScanAsync();
                     commitMs = stepWatch.ElapsedMilliseconds;
                 }
                 catch (DbUpdateConcurrencyException ex)
@@ -602,7 +602,7 @@ public class ProcessSeries(
 
                 unitOfWork.UserRepository.Update(defaultAdmin);
 
-                await unitOfWork.CommitAsync();
+                await unitOfWork.CommitSeriesScanAsync();
             }
 
             // Check if the Series is already associated with this collection

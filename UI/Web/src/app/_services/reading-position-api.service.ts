@@ -13,7 +13,7 @@ export class ReadingPositionApiService {
     const {libraryId, seriesId, volumeId, chapterId, page, bookScrollId} = save;
     return this.httpClient.post<{accepted: boolean, lastModifiedUtc?: string}>(this.baseUrl + 'reader/epub-progress', {
       position: {libraryId, seriesId, volumeId, chapterId, pageNum: page, bookScrollId, lastModifiedUtc},
-      pages: save.pages
+      pages: save.pages, contentHash: save.epubContentHash
     });
   }
 

@@ -48,6 +48,9 @@
                               @if (change.chapterId) { #{{change.chapterId}} }
                               @if (change.previousName) { {{change.previousName}} → }
                               {{change.fileName}}
+                              @if (change.previousPages && change.pages && change.previousPages !== change.pages) {
+                                <span class="d-block">{{t('epub-page-change', {before: change.previousPages, after: change.pages})}}</span>
+                              }
                             </li>
                           }
                         </ul>

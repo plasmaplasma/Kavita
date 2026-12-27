@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Kavita.API.Repositories;
+using Kavita.Models.DTOs.Progress;
 
 namespace Kavita.API.Database;
 
@@ -46,7 +47,8 @@ public interface IUnitOfWork
     /// contention waits on the SQLite writer lock (via busy_timeout) instead of failing with
     /// SQLITE_BUSY_SNAPSHOT.
     /// </summary>
-    Task<bool> CommitProgressAsync(int userId, int chapterId, int pages, System.DateTime expected, CancellationToken ct);
+    Task<bool> CommitProgressAsync(int userId, EpubProgressRequest request, CancellationToken ct);
+    Task<bool> CommitSeriesScanAsync(CancellationToken ct = default);
     Task<bool> CommitAsync(CancellationToken ct = default);
     bool HasChanges();
     Task<bool> RollbackAsync(CancellationToken ct = default);

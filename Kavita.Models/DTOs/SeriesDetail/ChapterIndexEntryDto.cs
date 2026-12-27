@@ -13,4 +13,5 @@ public sealed record ChapterIndexEntryDto(
     int PagesRead,
     bool HasBookPosition,
     bool FileMissing,
-    System.DateTime? LastModifiedUtc);
+    System.DateTime? LastModifiedUtc,
+    string? EpubContentHash);

@@ -10,6 +10,7 @@ export interface ChapterIndexEntry {
   pagesRead: number;
   hasBookPosition: boolean;
   fileMissing: boolean;
+  epubContentHash?: string | null;
   lastModifiedUtc?: string | null;
 }
 
@@ -35,5 +36,7 @@ export interface EpubScanPreview {
     chapterId: number | null;
     fileName: string;
     previousName: string | null;
+    previousPages: number | null;
+    pages: number | null;
   }[];
 }
