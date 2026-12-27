@@ -11,6 +11,7 @@ using Kavita.API.Services.SignalR;
 using Kavita.Common;
 using Kavita.Common.Extensions;
 using Kavita.Common.Helpers;
+using Kavita.Database.Extensions;
 using Kavita.Models.Builders;
 using Kavita.Models.DTOs;
 using Kavita.Models.DTOs.Filtering;
@@ -61,6 +62,15 @@ public class SeriesService(
     /// <returns></returns>
     public static Chapter? GetFirstChapterForMetadata(Series series)
     {
+        if (series.Volumes.Any(v => v.Chapters.Any(c => c.EpubOrderKey != null || c.EpubFileMissing)))
+        {
+            return series.Volumes.SelectMany(v => v.Chapters)
+                .Where(c => !c.EpubFileMissing)
+                .AsQueryable()
+                .ApplyDefaultChapterOrdering()
+                .FirstOrDefault();
+        }
+
         var sortedVolumes = series.Volumes
             .Where(v => v.MinNumber.IsNot(Parser.LooseLeafVolumeNumber))
             .OrderBy(v => v.MinNumber);
@@ -563,7 +573,7 @@ public class SeriesService(
                 LibraryType = libraryType,
                 ChapterIndex = entries,
                 TotalCount = entries.Count,
-                UnreadCount = entries.Count(c => c.Pages > 0 && c.PagesRead < c.Pages),
+                UnreadCount = entries.Count(c => !c.FileMissing && c.Pages > 0 && c.PagesRead < c.Pages),
                 Volumes = [],
                 Chapters = [],
                 StorylineChapters = [],

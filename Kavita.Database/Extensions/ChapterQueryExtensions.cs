@@ -26,6 +26,7 @@ public static class ChapterQueryExtensions
             .ThenBy(c => c.IsSpecial ? 1 : 0)
             .ThenBy(c => c.Volume.MinNumber)
             .ThenBy(c => c.SortOrder)
+            .ThenBy(c => c.EpubOrderKey)
             // Deterministic tiebreaker
             .ThenBy(c => c.Id);
     }

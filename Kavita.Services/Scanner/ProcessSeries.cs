@@ -137,14 +137,18 @@ public class ProcessSeries(
             // parsedInfos[0] is not the first volume or chapter. We need to find it using a ComicInfo check (as it uses firstParsedInfo for series sort)
             var firstParsedInfo = parsedInfos.FirstOrDefault(p => p.ComicInfo != null, firstInfo);
             stepWatch.Restart();
+            var fileInfos = parsedInfos.Where(info => !info.IsPlaceholder).ToList();
+            var kept = KeptFiles.From(parsedInfos);
+            var plan = EpubScanPlan.Required(series, library, firstInfo.Format)
+                ? await EpubScanPlan.PrepareAsync(series, fileInfos, kept, args.MissingRoots,
+                    path => readingItemService.GetNumberOfPages(path, MangaFormat.Epub), args.ForceUpdate)
+                : null;
             var databasePeople = await LoadAndCreateMissingChapterPeople(series, parsedInfos);
             var peopleMs = stepWatch.ElapsedMilliseconds;
 
             stepWatch.Restart();
-            var fileInfos = parsedInfos.Where(info => !info.IsPlaceholder).ToList();
-            var kept = KeptFiles.From(parsedInfos);
 
-            chapterChanges = await ProcessParserInfos(new ProcessParserInfosArgs
+            var processArgs = new ProcessParserInfosArgs
             {
                 Settings = settings,
                 Series = series,
@@ -153,7 +157,10 @@ public class ProcessSeries(
                 Kept = kept,
                 MissingRoots = args.MissingRoots,
                 ForceUpdate = args.ForceUpdate,
-            });
+            };
+            chapterChanges = plan == null
+                ? await ProcessParserInfos(processArgs)
+                : await ProcessEpubEntries(processArgs, plan);
             var chaptersMs = stepWatch.ElapsedMilliseconds;
 
             var missingRootFiles = series.Volumes
@@ -163,7 +170,7 @@ public class ProcessSeries(
                 .Select(f => f.FilePath)
                 .ToList();
             // Kept files and files under a missing root were not read, so they may carry the LocalizedSeries or SeriesSort
-            var hasReadAllFiles = kept.IsEmpty && missingRootFiles.Count == 0;
+            var hasReadAllFiles = kept.IsEmpty && missingRootFiles.Count == 0 && plan is not { Missing.Count: > 0 };
 
             stepWatch.Restart();
             series.Pages = series.Volumes.Sum(v => v.Pages);
@@ -764,6 +771,71 @@ public class ProcessSeries(
     /// Only files read this scan are in <see cref="ProcessParserInfosArgs.ParsedInfos"/>. Kept files were not looked at,
     /// so they and their chapters are kept as they are (unverifiedFileIds).
     /// </remarks>
+    private async Task<ChapterChanges> ProcessEpubEntries(ProcessParserInfosArgs args, EpubScanPlan plan)
+    {
+        var series = args.Series;
+        var volumes = series.Volumes.GroupBy(v => (v.MinNumber, v.MaxNumber))
+            .ToDictionary(g => g.Key, g => g.MinBy(v => v.Id)!);
+
+        foreach (var missing in plan.Missing)
+        {
+            missing.EpubFileMissing = true;
+        }
+
+        foreach (var entry in plan.Entries)
+        {
+            var info = entry.Info;
+            var chapter = entry.Existing;
+            if (chapter == null)
+            {
+                var key = (Parser.MinNumberFromRange(info.Volumes), Parser.MaxNumberFromRange(info.Volumes));
+                if (!volumes.TryGetValue(key, out var volume))
+                {
+                    volume = new VolumeBuilder(info.Volumes).WithSeriesId(series.Id).Build();
+                    volume.Name = volume.GetNumberTitle();
+                    series.Volumes.Add(volume);
+                    unitOfWork.VolumeRepository.Add(volume);
+                    volumes.Add(key, volume);
+                }
+
+                chapter = ChapterBuilder.FromParserInfo(info).Build();
+                chapter.Volume = volume;
+                chapter.VolumeId = volume.Id;
+                volume.Chapters.Add(chapter);
+            }
+            else if (entry.Action == EpubScanAction.Moved)
+            {
+                chapter.Files.Single().FilePath = info.FullFilePath;
+            }
+
+            var changed = entry.Action != EpubScanAction.Reused;
+            var result = AddOrUpdateFileForChapter(chapter, info, args.ForceUpdate || changed, entry.Pages);
+            await UpdateChapter(args, chapter, info, result.Changed);
+            chapter.IsSpecial = info.IsSpecial || Parser.HasSpecialMarker(info.Filename);
+            if (!chapter.IsSpecial && Parser.IsDefaultChapter(info.Chapters) && Parser.IsLooseLeafVolume(info.Volumes))
+                chapter.Range = info.Chapters;
+
+            chapter.EpubContentHash = entry.Hash;
+            chapter.EpubSourceNumber = entry.Sequence.Number;
+            chapter.EpubOrderKey = entry.Sequence.Key;
+            chapter.EpubFileMissing = false;
+            chapter.Pages = entry.Pages;
+            if (!chapter.IsSpecial && !chapter.SortOrderLocked && entry.Sequence.Number.Length > 0)
+                chapter.SortOrder = info.LowestChapter;
+            EpubScanPlan.VerifyStamp(info);
+        }
+
+        if (plan.Added > 0) series.UpdateLastChapterAdded();
+        foreach (var volume in series.Volumes)
+        {
+            volume.Pages = volume.Chapters.Sum(c => c.Pages);
+        }
+
+        logger.LogInformation("EPUB scan for {SeriesId}: {Reused} unchanged, {Updated} updated, {Moved} moved, {Added} new, {Missing} unavailable",
+            series.Id, plan.Entries.Count - plan.Added - plan.Moved - plan.Updated, plan.Updated, plan.Moved, plan.Added, plan.Missing.Count);
+        return new ChapterChanges(plan.Added, plan.Updated + plan.Moved, 0);
+    }
+
     private async Task<ChapterChanges> ProcessParserInfos(ProcessParserInfosArgs args)
     {
         var foundVolumes = new HashSet<Volume>();
@@ -1203,7 +1275,7 @@ public class ProcessSeries(
         }
     }
 
-    private UpdateChapterResult AddOrUpdateFileForChapter(Chapter chapter, ParserInfo info, bool forceUpdate = false)
+    private UpdateChapterResult AddOrUpdateFileForChapter(Chapter chapter, ParserInfo info, bool forceUpdate = false, int? pages = null)
     {
         chapter.Files ??= [];
         var existingFile = chapter.Files.SingleOrDefault(f => f.FilePath == info.FullFilePath);
@@ -1219,7 +1291,7 @@ public class ProcessSeries(
                 return new UpdateChapterResult(existingFile, false, false);
             }
 
-            existingFile.Pages = readingItemService.GetNumberOfPages(info.FullFilePath, info.Format);
+            existingFile.Pages = pages ?? readingItemService.GetNumberOfPages(info.FullFilePath, info.Format);
             existingFile.Extension = extension;
             existingFile.FileName = Parser.RemoveExtensionIfSupported(existingFile.FilePath);
             existingFile.Bytes = stamp.Bytes;
@@ -1229,7 +1301,7 @@ public class ProcessSeries(
             return new UpdateChapterResult(existingFile, true, changedOnDisk);
         }
 
-        var file = new MangaFileBuilder(info.FullFilePath, info.Format, readingItemService.GetNumberOfPages(info.FullFilePath, info.Format))
+        var file = new MangaFileBuilder(info.FullFilePath, info.Format, pages ?? readingItemService.GetNumberOfPages(info.FullFilePath, info.Format))
             .WithExtension(extension)
             .WithBytes(stamp.Bytes)
             .WithHash()

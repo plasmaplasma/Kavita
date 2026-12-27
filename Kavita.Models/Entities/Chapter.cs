@@ -14,6 +14,10 @@ namespace Kavita.Models.Entities;
 public class Chapter : IEntityDate, IHasReadTimeEstimate, IHasKPlusMetadata, IHasMetadataIds, IHasTags<Tag>, IHasLockableCoverImageFile
 {
     public int Id { get; set; }
+    public string? EpubContentHash { get; set; }
+    public bool EpubFileMissing { get; set; }
+    public string? EpubOrderKey { get; set; }
+    public string? EpubSourceNumber { get; set; }
     /// <summary>
     /// Range of numbers. Chapter 2-4 -> "2-4". Chapter 2 -> "2". If the chapter is a special, will return the Special Name
     /// </summary>

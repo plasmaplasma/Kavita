@@ -11,4 +11,5 @@ public sealed record ChapterIndexEntryDto(
     long Bytes,
     int Pages,
     int PagesRead,
-    bool HasBookPosition);
+    bool HasBookPosition,
+    bool FileMissing);

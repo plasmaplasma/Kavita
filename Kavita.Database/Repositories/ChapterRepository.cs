@@ -38,11 +38,11 @@ public class ChapterRepository(DataContext context, IMapper mapper) : IChapterRe
             .Select(c => new ChapterIndexEntryDto(
                 c.Id,
                 c.VolumeId,
-                c.IsSpecial ? string.Empty : c.MinNumber != ParserConstants.DefaultChapterNumber
+                c.EpubSourceNumber ?? (c.IsSpecial ? string.Empty : c.MinNumber != ParserConstants.DefaultChapterNumber
                     ? c.Range
                     : c.Volume.MinNumber == ParserConstants.LooseLeafVolumeNumber ||
                       c.Volume.MinNumber == ParserConstants.SpecialVolumeNumber
-                        ? string.Empty : c.Volume.LookupName,
+                        ? string.Empty : c.Volume.LookupName),
                 !string.IsNullOrEmpty(c.TitleName) ? c.TitleName :
                     c.Files.OrderBy(f => f.Id).Select(f => f.FileName).FirstOrDefault() ?? c.Title ?? string.Empty,
                 c.IsSpecial,
@@ -50,7 +50,8 @@ public class ChapterRepository(DataContext context, IMapper mapper) : IChapterRe
                 c.Files.Sum(f => (long?)f.Bytes) ?? 0,
                 c.Pages,
                 c.UserProgress.Where(p => p.AppUserId == userId).Max(p => (int?)p.PagesRead) ?? 0,
-                c.UserProgress.Any(p => p.AppUserId == userId && !string.IsNullOrEmpty(p.BookScrollId))))
+                c.UserProgress.Any(p => p.AppUserId == userId && !string.IsNullOrEmpty(p.BookScrollId)),
+                c.EpubFileMissing))
             .ToListAsync(ct);
     }
 
@@ -415,6 +416,7 @@ public class ChapterRepository(DataContext context, IMapper mapper) : IChapterRe
     {
         return await context.Chapter
             .Where(c => c.Volume.SeriesId == seriesId)
+            .Where(c => !c.EpubFileMissing)
             .ApplyDefaultChapterOrdering()
             .ProjectToWithProgress<Chapter, ReadingOrderChapter>(mapper, userId)
             .ToListAsync(ct);
@@ -427,6 +429,7 @@ public class ChapterRepository(DataContext context, IMapper mapper) : IChapterRe
             .Include(c => c.Volume)
             .Include(c => c.Files)
             .Where(c => c.Volume.SeriesId == seriesId)
+            .Where(c => !c.EpubFileMissing)
             .ApplyDefaultChapterOrdering()
             .AsNoTracking()
             .ProjectToWithProgress<Chapter, ChapterDto>(mapper, userId)
@@ -440,6 +443,7 @@ public class ChapterRepository(DataContext context, IMapper mapper) : IChapterRe
             .Include(c => c.Volume)
             .Include(c => c.Files)
             .Where(c => c.Volume.Id == volumeId)
+            .Where(c => !c.EpubFileMissing)
             .ApplyDefaultChapterOrdering()
             .AsNoTracking()
             .ProjectToWithProgress<Chapter, ChapterDto>(mapper, userId)

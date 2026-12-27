@@ -1,4 +1,6 @@
+using System.Threading;
 using System.Threading.Tasks;
+using Kavita.Models.DTOs.SeriesDetail;
 using Kavita.Models.Scanner;
 
 namespace Kavita.API.Services.Scanner;
@@ -17,6 +19,8 @@ public interface IScannerService
     Task ScanLibraries(bool forceUpdate = false);
 
     Task ScanSeries(int seriesId, bool bypassFolderOptimizationChecks = true);
+
+    Task<EpubScanPreviewDto> PreviewEpubScanAsync(int seriesId, CancellationToken ct);
 
     Task ScanFolder(ScanFolderRequest request);
     Task AnalyzeFiles();
