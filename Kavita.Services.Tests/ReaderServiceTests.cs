@@ -123,6 +123,63 @@ public class ReaderServiceTests(ITestOutputHelper testOutputHelper) : AbstractDb
     #region SaveReadingProgress
 
     [Fact]
+    public async Task SaveReadingProgress_FirstDocumentPositionResumesUntilCompleted()
+    {
+        var (unitOfWork, context, _) = await CreateDatabase();
+        var reader = Setup(unitOfWork);
+        var library = new LibraryBuilder("Books", LibraryType.Book).Build();
+        context.Library.Add(library);
+        await context.SaveChangesAsync();
+
+        var series = new SeriesBuilder("Serial")
+            .WithLibraryId(library.Id)
+            .WithVolume(new VolumeBuilder(Parser.LooseLeafVolume)
+                .WithChapter(new ChapterBuilder("72").WithSortOrder(72).WithPages(1).Build())
+                .WithChapter(new ChapterBuilder("73").WithSortOrder(73).WithPages(1).Build())
+                .WithChapter(new ChapterBuilder("74").WithSortOrder(74).WithPages(1).Build())
+                .Build())
+            .Build();
+        var user = new AppUser { UserName = "reader", Libraries = [library] };
+        context.Series.Add(series);
+        context.AppUser.Add(user);
+        await context.SaveChangesAsync();
+        JobStorage.Current = new InMemoryStorage();
+
+        var chapters = series.Volumes.Single().Chapters.OrderBy(c => c.SortOrder).ToArray();
+        var position = new ProgressDto
+        {
+            LibraryId = library.Id,
+            SeriesId = series.Id,
+            VolumeId = chapters[1].VolumeId,
+            ChapterId = chapters[1].Id,
+            PageNum = 0
+        };
+        var progress = unitOfWork.AppUserProgressRepository;
+        Assert.True(await reader.SaveReadingProgress(position, user.Id, false));
+        Assert.Null(await progress.GetUserProgressAsync(position.ChapterId, user.Id));
+
+        position.BookScrollId = "//p[12]";
+        Assert.True(await reader.SaveReadingProgress(position, user.Id, false));
+        context.ChangeTracker.Clear();
+        var saved = await progress.GetUserProgressAsync(position.ChapterId, user.Id);
+        Assert.NotNull(saved);
+        Assert.Equal(0, saved.PagesRead);
+        Assert.Equal(position.BookScrollId, saved.BookScrollId);
+        Assert.True(await progress.AnyUserProgressForSeriesAsync(series.Id, user.Id));
+
+        var previous = position with { ChapterId = chapters[0].Id, PageNum = 1, BookScrollId = null };
+        Assert.True(await reader.SaveReadingProgress(previous, user.Id, false));
+        Assert.Equal(position.ChapterId, (await reader.GetContinuePoint(series.Id, user.Id)).Id);
+
+        Assert.True(await reader.SaveReadingProgress(position with { PageNum = 1 }, user.Id, false));
+        Assert.Equal(chapters[2].Id, (await reader.GetContinuePoint(series.Id, user.Id)).Id);
+
+        Assert.True(await reader.SaveReadingProgress(position with { BookScrollId = null }, user.Id, false));
+        Assert.Equal(position.ChapterId, (await reader.GetContinuePoint(series.Id, user.Id)).Id);
+    }
+
+
+    [Fact]
     public async Task SaveReadingProgress_ShouldCreateNewEntity()
     {
         var (unitOfWork, context, _) = await CreateDatabase();
@@ -278,6 +335,39 @@ public class ReaderServiceTests(ITestOutputHelper testOutputHelper) : AbstractDb
     #endregion
 
     #region MarkChapterAsUnread
+
+    [Fact]
+    public async Task MarkChaptersAsUnread_DuplicatesRetainOneRowPerChapterAndClearLocators()
+    {
+        var unitOfWork = Substitute.For<IUnitOfWork>();
+        var repository = Substitute.For<IAppUserProgressRepository>();
+        unitOfWork.AppUserProgressRepository.Returns(repository);
+        var reader = Setup(unitOfWork);
+        var user = new AppUser { Id = 1, UserName = "reader" };
+        var first = new ChapterBuilder("1").WithPages(10).Build();
+        var second = new ChapterBuilder("2").WithPages(5).Build();
+        first.Id = 1;
+        second.Id = 2;
+        var rows = new List<AppUserProgress>
+        {
+            new() { Id = 1, ChapterId = 1, PagesRead = 9, BookScrollId = "//p[4]" },
+            new() { Id = 2, ChapterId = 2, PagesRead = 1 },
+            new() { Id = 3, ChapterId = 2, PagesRead = 4, BookScrollId = "//p[2]", KoboSpan = "span" }
+        };
+        repository.GetProgressesForChapters(1, 1, Arg.Any<IEnumerable<int>>(), Arg.Any<CancellationToken>())
+            .Returns(rows);
+
+        await reader.MarkChaptersAsUnread(user, 1, [first, second]);
+
+        repository.Received(1).RemoveRange(Arg.Is<IEnumerable<AppUserProgress>>(removed =>
+            removed.Single().Id == 2));
+        Assert.All(new[] { rows[0], rows[2] }, row =>
+        {
+            Assert.Equal(0, row.PagesRead);
+            Assert.Null(row.BookScrollId);
+            Assert.Null(row.KoboSpan);
+        });
+    }
 
     [Fact]
     public async Task MarkChapterAsUnreadTest()

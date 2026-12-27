@@ -36,7 +36,7 @@ public static class ReadingOrder
     {
         if (chapters.Count == 0) return -1;
 
-        var read = chapters.Where(c => c.PagesRead > 0).ToList();
+        var read = chapters.Where(c => c.HasStarted).ToList();
         if (read.Count == 0) return chapters[0].Id;
 
         var anchor = read
@@ -44,7 +44,7 @@ public static class ReadingOrder
             .MaxBy(c => lastReadByChapter[c.Id]) ?? read[^1];
         var anchorIndex = IndexOf(chapters, anchor.Id);
 
-        var unreadBefore = chapters.Take(anchorIndex).FirstOrDefault(c => c.PagesRead == 0);
+        var unreadBefore = chapters.Take(anchorIndex).FirstOrDefault(c => !c.HasStarted);
         if (unreadBefore != null) return unreadBefore.Id;
 
         if (anchor.PagesRead < anchor.Pages) return anchor.Id;

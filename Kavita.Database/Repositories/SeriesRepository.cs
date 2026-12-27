@@ -755,12 +755,14 @@ public class SeriesRepository(DataContext context, IMapper mapper) : ISeriesRepo
                 Series = s,
                 PagesRead = context.AppUserProgresses.Where(p => p.SeriesId == s.Id && p.AppUserId == userId)
                     .Sum(s1 => s1.PagesRead),
+                HasBookPosition = context.AppUserProgresses.Any(p => p.SeriesId == s.Id &&
+                    p.AppUserId == userId && !string.IsNullOrEmpty(p.BookScrollId)),
                 LatestReadDate = context.AppUserProgresses
                     .Where(p => p.SeriesId == s.Id && p.AppUserId == userId)
                     .Max(p => p.LastModified),
                 s.LastChapterAdded,
             })
-            .Where(s => s.PagesRead > 0
+            .Where(s => (s.PagesRead > 0 || s.HasBookPosition)
                         && s.PagesRead < s.Series.Pages)
             .Where(d => d.LatestReadDate >= cutoffProgressPoint || d.LastChapterAdded >= cutoffLastAddedPoint)
             .OrderByDescending(s => s.LatestReadDate)

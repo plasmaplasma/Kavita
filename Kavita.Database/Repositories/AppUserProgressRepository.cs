@@ -19,6 +19,10 @@ namespace Kavita.Database.Repositories;
 
 public class AppUserProgressRepository(DataContext context, IMapper mapper) : IAppUserProgressRepository
 {
+    private IQueryable<AppUserProgress> StartedProgress(int userId) =>
+        context.AppUserProgresses.Where(p => p.AppUserId == userId &&
+            (p.PagesRead > 0 || !string.IsNullOrEmpty(p.BookScrollId)));
+
     public void Add(AppUserProgress progress)
     {
         context.Add(progress).State = EntityState.Added;
@@ -72,8 +76,7 @@ public class AppUserProgressRepository(DataContext context, IMapper mapper) : IA
     /// <returns></returns>
     public async Task<bool> UserHasProgress(LibraryType libraryType, int userId, CancellationToken ct = default)
     {
-        var seriesIds = await context.AppUserProgresses
-            .Where(aup => aup.PagesRead > 0 && aup.AppUserId == userId)
+        var seriesIds = await StartedProgress(userId)
             .AsNoTracking()
             .Select(aup => aup.SeriesId)
             .ToListAsync(ct);
@@ -89,8 +92,7 @@ public class AppUserProgressRepository(DataContext context, IMapper mapper) : IA
 
     public async Task<bool> HasAnyProgressOnSeriesAsync(int seriesId, int userId, CancellationToken ct = default)
     {
-        return await context.AppUserProgresses
-            .AnyAsync(aup => aup.PagesRead > 0 && aup.AppUserId == userId && aup.SeriesId == seriesId, ct);
+        return await StartedProgress(userId).AnyAsync(p => p.SeriesId == seriesId, ct);
     }
 
     /// <summary>
@@ -103,8 +105,8 @@ public class AppUserProgressRepository(DataContext context, IMapper mapper) : IA
     public async Task<IEnumerable<AppUserProgress>> GetUserProgressForSeriesAsync(int seriesId, int userId,
         CancellationToken ct = default)
     {
-        return await context.AppUserProgresses
-            .Where(p => p.SeriesId == seriesId && p.AppUserId == userId && p.PagesRead > 0)
+        return await StartedProgress(userId)
+            .Where(p => p.SeriesId == seriesId)
             .ToListAsync(ct);
     }
 
@@ -136,8 +138,8 @@ public class AppUserProgressRepository(DataContext context, IMapper mapper) : IA
 
     public async Task<bool> AnyUserProgressForSeriesAsync(int seriesId, int userId, CancellationToken ct = default)
     {
-        return await context.AppUserProgresses
-            .Where(p => p.SeriesId == seriesId && p.AppUserId == userId && p.PagesRead > 0)
+        return await StartedProgress(userId)
+            .Where(p => p.SeriesId == seriesId)
             .AnyAsync(ct);
     }
 
