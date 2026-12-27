@@ -22,6 +22,7 @@ public interface IReaderService
     Task MarkSeriesAsUnread(AppUser user, int seriesId, CancellationToken ct = default);
     Task MarkChaptersAsRead(AppUser user, int seriesId, IList<Chapter> chapters, CancellationToken ct = default);
     Task MarkChaptersAsUnread(AppUser user, int seriesId, IList<Chapter> chapters, CancellationToken ct = default);
+    Task<bool> SaveEpubProgress(EpubProgressRequest request, int userId, CancellationToken ct);
     Task<bool> SaveReadingProgress(ProgressDto progressDto, int userId, bool saveToReadingSession = true, CancellationToken ct = default);
     int CapPageToChapter(Chapter chapter, int page);
     Task<int> GetNextChapterIdAsync(int seriesId, int volumeId, int currentChapterId, int userId, CancellationToken ct = default);

@@ -204,9 +204,16 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
     /// <param name="saveToReadingSession"></param>
     /// <param name="ct"></param>
     /// <returns></returns>
-    public async Task<bool> SaveReadingProgress(ProgressDto progressDto, int userId, bool saveToReadingSession = true,
-        CancellationToken ct = default)
+    public Task<bool> SaveReadingProgress(ProgressDto progressDto, int userId, bool saveToReadingSession = true,
+        CancellationToken ct = default) => SaveProgressCore(progressDto, userId, saveToReadingSession, null, ct);
+
+    public Task<bool> SaveEpubProgress(EpubProgressRequest request, int userId, CancellationToken ct) =>
+        SaveProgressCore(request.Position, userId, true, request.Pages, ct);
+
+    private async Task<bool> SaveProgressCore(ProgressDto progressDto, int userId, bool saveToReadingSession,
+        int? expectedPages, CancellationToken ct)
     {
+        DateTime? expected = expectedPages.HasValue ? progressDto.LastModifiedUtc : null;
         if (!await unitOfWork.UserRepository.HasAccessToChapter(userId, progressDto.ChapterId, ct)) return false;
 
         var parentIds = await unitOfWork.ChapterRepository.GetParentIdsForChapter(progressDto.ChapterId, ct);
@@ -217,6 +224,8 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
 
         // Don't let user save past total pages.
         var pageInfo = await CapPageToChapter(progressDto.ChapterId, progressDto.PageNum);
+        if (expectedPages.HasValue && (expectedPages.Value <= 0 || expectedPages.Value != pageInfo.Item2 ||
+            progressDto.PageNum != pageInfo.Item1)) throw new ProgressConflictException();
         progressDto.PageNum = pageInfo.Item1;
         var totalPages = pageInfo.Item2;
 
@@ -224,6 +233,14 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
         {
             var userProgress = await unitOfWork.AppUserProgressRepository.GetUserProgressAsync(progressDto.ChapterId, userId, ct);
             var oldProgress = userProgress?.PagesRead ?? 0;
+            var current = userProgress?.LastModifiedUtc ?? DateTime.MinValue;
+            if (expected.HasValue && current != expected.Value)
+            {
+                if (userProgress == null || oldProgress != progressDto.PageNum ||
+                    userProgress.BookScrollId != progressDto.BookScrollId) throw new ProgressConflictException();
+                progressDto.LastModifiedUtc = current;
+                return true;
+            }
 
             // Don't create an empty progress record if there isn't any progress. This prevents Last Read date from being updated when opening a chapter
             if (string.IsNullOrWhiteSpace(progressDto.BookScrollId)) progressDto.BookScrollId = null;
@@ -275,8 +292,11 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
                 unitOfWork.AppUserProgressRepository.Update(userProgress);
             }
 
-            if (!unitOfWork.HasChanges() || await unitOfWork.CommitAsync(ct))
+            if (!unitOfWork.HasChanges() || (expected.HasValue
+                    ? await unitOfWork.CommitProgressAsync(userId, progressDto.ChapterId, totalPages, expected.Value, ct)
+                    : await unitOfWork.CommitAsync(ct)))
             {
+                progressDto.LastModifiedUtc = userProgress.LastModifiedUtc;
                 if (saveToReadingSession)
                 {
                     BackgroundJob.Enqueue(() => readingSessionService.UpdateProgress(userId, progressDto,
@@ -311,10 +331,14 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
                 return true;
             }
         }
+        catch (ProgressConflictException)
+        {
+            throw;
+        }
         catch (Exception exception)
         {
             // This can happen when the reader sends 2 events at same time, so 2 threads are inserting and one fails.
-            if (exception.Message.StartsWith(
+            if (!expected.HasValue && exception.Message.StartsWith(
                     "The database operation was expected to affect 1 row(s), but actually affected 0 row(s)"))
                 return true;
             logger.LogError(exception, "Could not save progress");

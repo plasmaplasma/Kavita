@@ -51,7 +51,8 @@ public class ChapterRepository(DataContext context, IMapper mapper) : IChapterRe
                 c.Pages,
                 c.UserProgress.Where(p => p.AppUserId == userId).Max(p => (int?)p.PagesRead) ?? 0,
                 c.UserProgress.Any(p => p.AppUserId == userId && !string.IsNullOrEmpty(p.BookScrollId)),
-                c.EpubFileMissing))
+                c.EpubFileMissing,
+                c.UserProgress.Where(p => p.AppUserId == userId).Max(p => (DateTime?)p.LastModifiedUtc)))
             .ToListAsync(ct);
     }
 

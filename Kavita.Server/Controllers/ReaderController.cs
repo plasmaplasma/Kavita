@@ -665,6 +665,23 @@ public class ReaderController(ICacheService cacheService,
         return Ok(progress);
     }
 
+    [HttpPost("epub-progress")]
+    public async Task<ActionResult> SaveEpubProgress(EpubProgressRequest request)
+    {
+        var ct = HttpContext.RequestAborted;
+        try
+        {
+            if (!await readerService.SaveEpubProgress(request, UserId, ct))
+                return BadRequest(await localizationService.TranslateAsync(UserId, "generic-read-progress"));
+
+            return Ok(new { Accepted = true, request.Position.LastModifiedUtc });
+        }
+        catch (ProgressConflictException)
+        {
+            return Ok(new { Accepted = false });
+        }
+    }
+
     /// <summary>
     /// Save page against Chapter for authenticated user
     /// </summary>

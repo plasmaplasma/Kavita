@@ -1,3 +1,4 @@
+import {passagePath, resolvePassage} from '../../epub-passage';
 import {
   ChangeDetectionStrategy, Component, ElementRef, ViewEncapsulation, effect, inject, input, output, viewChild
 } from '@angular/core';
@@ -57,23 +58,7 @@ export class EpubSectionComponent {
   }
 
   target(path?: string): Element {
-    if (!path) return this.root;
-    const id = /^id\(["'](.+?)["']\)(.*)$/.exec(path);
-    let node = this.root;
-    if (id || !path.startsWith('/')) {
-      const match = this.host.shadowRoot!.getElementById(id?.[1] ?? path.replace(/^#/, ''));
-      if (!match) return node;
-      node = match;
-      path = id?.[2] ?? '';
-    }
-    for (const part of path.replace(/^\/{1,2}body(?:\[1\])?/, '').split('/').filter(Boolean)) {
-      const step = /^([\w-]+)(?:\[(\d+)\])?$/.exec(part);
-      if (!step) break;
-      const child = Array.from(node.children).filter(c => c.localName === step[1])[Number(step[2] ?? 1) - 1];
-      if (!child) break;
-      node = child;
-    }
-    return node;
+    return path ? resolvePassage(this.root, path) ?? this.root : this.root;
   }
 
   passage(y: number): Element {
@@ -98,15 +83,7 @@ export class EpubSectionComponent {
   }
 
   path(element: Element): string {
-    const parts: string[] = [];
-    for (let node: Element | null = element; node && node !== this.root; node = node.parentElement) {
-      let index = 1;
-      for (let sibling = node.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
-        if (sibling.localName === node.localName) index++;
-      }
-      parts.unshift(node.localName + '[' + index + ']');
-    }
-    return ['//body', ...parts].join('/');
+    return passagePath(this.root, element);
   }
 
   protected follow(event: MouseEvent) {
