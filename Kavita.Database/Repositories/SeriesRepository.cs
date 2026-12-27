@@ -1556,9 +1556,24 @@ public class SeriesRepository(DataContext context, IMapper mapper) : ISeriesRepo
         foreach (var batch in removeIds.Chunk(50))
         {
             var batchList = batch.ToList();
-            seriesToRemove.AddRange(await context.Series
-                .Where(s => batchList.Contains(s.Id))
-                .ToListAsync(ct));
+            var batchSeries = context.Series.Where(s => batchList.Contains(s.Id));
+            var retained = await batchSeries
+                .Where(s => s.Format == MangaFormat.Epub &&
+                    (s.Library.Type == LibraryType.Book || s.Library.Type == LibraryType.LightNovel) &&
+                    (s.EpubOrganization == EpubOrganization.Chapters ||
+                     s.EpubOrganization == EpubOrganization.Inherit && s.Library.EpubsAsChapters ||
+                     s.Volumes.Any(v => v.Chapters.Any(c => c.EpubContentHash != null || c.EpubFileMissing))))
+                .Select(s => s.Id)
+                .ToListAsync(ct);
+            if (retained.Count > 0)
+            {
+                var unavailable = await context.Chapter
+                    .Where(c => retained.Contains(c.Volume.SeriesId) && !c.EpubFileMissing)
+                    .ToListAsync(ct);
+                foreach (var chapter in unavailable) chapter.EpubFileMissing = true;
+            }
+
+            seriesToRemove.AddRange(await batchSeries.Where(s => !retained.Contains(s.Id)).ToListAsync(ct));
         }
 
         context.Series.RemoveRange(seriesToRemove);
@@ -1893,6 +1908,7 @@ public class SeriesRepository(DataContext context, IMapper mapper) : ISeriesRepo
         var files = await context.MangaFile
             .Where(f => f.Chapter.Volume.Series.LibraryId == libraryId)
             .WhereIf(seriesId != null, f => f.Chapter.Volume.SeriesId == seriesId)
+            .Where(f => !f.Chapter.EpubFileMissing)
             .Select(f => new { f.Id, f.Chapter.Volume.SeriesId, f.FilePath, f.Bytes, f.FileLastWriteTimeUtc, f.Chapter.Range, f.Chapter.IsSpecial })
             .AsNoTracking()
             .ToListAsync(ct);

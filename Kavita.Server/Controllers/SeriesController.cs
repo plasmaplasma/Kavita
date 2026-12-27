@@ -8,6 +8,7 @@ using Hangfire;
 using Kavita.API.Database;
 using Kavita.API.Repositories;
 using Kavita.API.Services;
+using Kavita.API.Services.Scanner;
 using Kavita.API.Services.Plus;
 using Kavita.Common;
 using Kavita.Common.Extensions;
@@ -515,6 +516,15 @@ public class SeriesController(
             return await localizationService.TranslateAsync(UserId, "age-restriction-not-applicable");
 
         return Ok(val.ToDescription());
+    }
+
+    [SeriesAccess]
+    [Authorize(Policy = PolicyGroups.AdminPolicy)]
+    [HttpPost("epub-scan-preview")]
+    public async Task<ActionResult<EpubScanPreviewDto>> PreviewEpubScan([FromQuery] int seriesId,
+        [FromServices] IScannerService scanner)
+    {
+        return Ok(await scanner.PreviewEpubScanAsync(seriesId, HttpContext.RequestAborted));
     }
 
     [SeriesAccess]

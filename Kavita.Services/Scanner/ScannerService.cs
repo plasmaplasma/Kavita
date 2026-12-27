@@ -14,7 +14,9 @@ using Kavita.API.Services;
 using Kavita.API.Services.Metadata;
 using Kavita.API.Services.Scanner;
 using Kavita.API.Services.SignalR;
+using Kavita.Common;
 using Kavita.Common.Extensions;
+using Kavita.Models.DTOs.SeriesDetail;
 using Kavita.Models.Builders;
 using Kavita.Models.DTOs.KavitaPlus.Metadata;
 using Kavita.Models.DTOs.MediaErrors;
@@ -225,6 +227,49 @@ public class ScannerService(
                 MessageFactory.LibraryScanEndedEvent(new ScanTally().ToEventBody(library, new ScanIssueSummaryDto(0, 0, []), true), series.Name));
             throw;
         }
+    }
+
+    public async Task<EpubScanPreviewDto> PreviewEpubScanAsync(int seriesId, CancellationToken ct)
+    {
+        var series = await unitOfWork.SeriesRepository.GetFullSeriesForSeriesIdAsync(seriesId, ct);
+        if (series == null || series.Format != MangaFormat.Epub ||
+            series.Library.Type is not (LibraryType.Book or LibraryType.LightNovel))
+            return Blocked("Select an EPUB series in a book or light novel library.");
+
+        var library = await unitOfWork.LibraryRepository.GetLibraryForIdAsync(series.LibraryId,
+            LibraryIncludes.Folders | LibraryIncludes.FileTypes | LibraryIncludes.ExcludePatterns);
+        if (library == null) return Blocked("The library is unavailable.");
+
+        var roots = library.Folders.Select(f => f.Path).ToList();
+        var paths = series.Volumes.SelectMany(v => v.Chapters).SelectMany(c => c.Files).Select(f => f.FilePath).ToList();
+        List<string> folders = !string.IsNullOrEmpty(series.LowestFolderPath) && directoryService.Exists(series.LowestFolderPath)
+            ? [series.LowestFolderPath]
+            : [.. directoryService.FindHighestDirectoriesFromFiles(roots, paths).Keys];
+        if (folders.Count == 0 || folders.Any(f => !directoryService.Exists(f) || !roots.Any(f.IsInsideFolder)))
+            return Blocked("The series folders are unavailable or outside the library.");
+
+        var scanner = new ParseScannedFiles(logger, directoryService, readingItemService, null);
+        var known = new KnownSeriesFolders(await unitOfWork.SeriesRepository.GetFolderPathMapAsync(library.Id, seriesId, ct), true);
+        var found = await scanner.ScanLibrariesForSeries(library, folders, false, known);
+        ct.ThrowIfCancellationRequested();
+        if (scanner.UnreadableFolders.Count > 0) return Blocked("Some folders could not be read. Check access and retry.");
+        var parsed = TrackFoundSeriesAndFiles(found, await unitOfWork.SeriesRepository.GetSeriesNameMatchesAsync(library.Id, ct));
+        RemoveParsedInfosNotForSeries(parsed, series);
+        var infos = parsed.Values.SelectMany(group => group).ToList();
+        if (infos.Count == 0 || infos.Any(info => info.IsPlaceholder))
+            return Blocked("The scanner could not read the full series. Check the files and series metadata.");
+
+        try
+        {
+            var plan = await EpubScanPlan.PrepareAsync(series, infos, KeptFiles.None, [], BookService.CountEpubPages, true, ct);
+            return plan.Preview(scanner.Issues.Count);
+        }
+        catch (KavitaException ex)
+        {
+            return Blocked(ex.Message);
+        }
+
+        static EpubScanPreviewDto Blocked(string reason) => new(0, 0, 0, 0, 0, 0, [], reason);
     }
 
     private async Task ScanSeriesFolders(Series series, Library library, List<string> libraryPaths, bool bypassFolderOptimizationChecks)

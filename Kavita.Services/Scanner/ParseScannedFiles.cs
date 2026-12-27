@@ -32,7 +32,7 @@ public partial class ParseScannedFiles
     private readonly ILogger _logger;
     private readonly IDirectoryService _directoryService;
     private readonly IReadingItemService _readingItemService;
-    private readonly IEventHub _eventHub;
+    private readonly IEventHub? _eventHub;
 
     /// <summary>
     /// File id to the write time from the listing, for unchanged files that have none stored yet
@@ -134,13 +134,16 @@ public partial class ParseScannedFiles
     /// <param name="readingItemService">ReadingItemService Service for extracting information on a number of formats</param>
     /// <param name="eventHub">For firing off SignalR events</param>
     public ParseScannedFiles(ILogger logger, IDirectoryService directoryService,
-        IReadingItemService readingItemService, IEventHub eventHub)
+        IReadingItemService readingItemService, IEventHub? eventHub)
     {
         _logger = logger;
         _directoryService = directoryService;
         _readingItemService = readingItemService;
         _eventHub = eventHub;
     }
+
+    private Task ReportProgress(SignalRMessageDto message) =>
+        _eventHub?.SendMessageAsync(MessageFactory.NotificationProgress, message) ?? Task.CompletedTask;
 
     /// <summary>
     /// This will Scan all files in a folder path. For each folder within the folderPath, FolderAction will be invoked for all files contained
@@ -183,7 +186,7 @@ public partial class ParseScannedFiles
             if (listWatch.Elapsed < nextListingEvent) return Task.CompletedTask;
 
             nextListingEvent = listWatch.Elapsed + ListingEventInterval;
-            return _eventHub.SendMessageAsync(MessageFactory.NotificationProgress,
+            return ReportProgress(
                 MessageFactory.FileScanProgressEvent(folder, library.Id, library.Name, ProgressEventType.Updated,
                     MessageEventCode.ScanListingFolders));
         });
@@ -204,7 +207,7 @@ public partial class ParseScannedFiles
             _walkedFolders.Add(directory);
 
             timings.Events.Start();
-            await _eventHub.SendMessageAsync(MessageFactory.NotificationProgress,
+            await ReportProgress(
                 MessageFactory.FileScanProgressEvent(directory, library.Id, library.Name, ProgressEventType.Updated,
                     MessageEventCode.ScanListingFolders, i + 1, total));
             timings.Events.Stop();
@@ -458,7 +461,7 @@ public partial class ParseScannedFiles
             library.Folders.FirstOrDefault(f => normalizedPath.IsSameOrInsideFolder(f.Path))?.Path ??
             folderPath;
 
-        await _eventHub.SendMessageAsync(MessageFactory.NotificationProgress,
+        await ReportProgress(
             MessageFactory.FileScanProgressEvent(normalizedPath, library.Id, library.Name, ProgressEventType.Updated,
                 MessageEventCode.ScanListingFolders, 1, 1));
 
@@ -703,7 +706,7 @@ public partial class ParseScannedFiles
         IList<string> folders, bool isLibraryScan, KnownSeriesFolders known,
         IReadOnlyList<FailedFile>? failedFiles = null)
     {
-        await _eventHub.SendMessageAsync(MessageFactory.NotificationProgress,
+        await ReportProgress(
             MessageFactory.FileScanProgressEvent("File Scan Starting", library.Id, library.Name, ProgressEventType.Started));
 
         _logger.LogDebug("[ScannerService] Library {LibraryName} Step 1.A: Process {FolderCount} folders", library.Name, folders.Count);
@@ -720,7 +723,7 @@ public partial class ParseScannedFiles
 
         FlagSeriesWithMissingFiles(processedScannedSeries, folders, known, unchangedFolders, placeholderOwners);
 
-        await _eventHub.SendMessageAsync(MessageFactory.NotificationProgress,
+        await ReportProgress(
             MessageFactory.FileScanProgressEvent("File Scan Done", library.Id, library.Name, ProgressEventType.Ended));
 
         return processedScannedSeries.ToList();
@@ -754,7 +757,7 @@ public partial class ParseScannedFiles
         }
         ParseTime += stepWatch.Elapsed;
 
-        await _eventHub.SendMessageAsync(MessageFactory.NotificationProgress,
+        await ReportProgress(
             MessageFactory.FileScanProgressEvent(folderPath, library.Id, library.Name, ProgressEventType.Updated,
                 MessageEventCode.ScanGroupingSeries));
 
@@ -1087,7 +1090,7 @@ public partial class ParseScannedFiles
                 .ToList();
 
             _logger.LogDebug("[ScannerService] Skipped File Scan for {Folder} as it hasn't changed", normalizedFolder);
-            await _eventHub.SendMessageAsync(MessageFactory.NotificationProgress,
+            await ReportProgress(
                 MessageFactory.FileScanProgressEvent($"Skipped {normalizedFolder}", library.Id, library.Name, ProgressEventType.Updated,
                     MessageEventCode.ScanReadingFiles, current, total));
             return;
@@ -1104,7 +1107,7 @@ public partial class ParseScannedFiles
         }
 
         _logger.LogDebug("[ScannerService] Found {Count} files for {Folder}", files.Count, normalizedFolder);
-        await _eventHub.SendMessageAsync(MessageFactory.NotificationProgress,
+        await ReportProgress(
             MessageFactory.FileScanProgressEvent($"{fileCount} files in {normalizedFolder}", library.Id, library.Name, ProgressEventType.Updated,
                 MessageEventCode.ScanReadingFiles, current, total));
 

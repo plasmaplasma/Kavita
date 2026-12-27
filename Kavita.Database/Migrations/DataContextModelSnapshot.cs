@@ -209,6 +209,18 @@ namespace Kavita.Database.Migrations
                     b.Property<bool>("EditorLocked")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("EpubContentHash")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("EpubFileMissing")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("EpubOrderKey")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EpubSourceNumber")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("GenresLocked")
                         .HasColumnType("INTEGER");
 

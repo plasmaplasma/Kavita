@@ -75,14 +75,14 @@
             <div class="row g-0" style="align-items: center;">
               <div class="col-auto">
                 <div class="btn-group">
-                  <button type="button" class="btn btn-outline-primary" (click)="read()">
+                  <button type="button" class="btn btn-outline-primary" [disabled]="noAvailableChapters()" (click)="read()">
                     <span>
                       <i class="{{readingProgressStatusValue | readingProgressIconPipe}}" aria-hidden="true"></i>
                       <span class="read-btn--text ms-1">{{readingProgressStatusValue | readingProgressStatusPipe}}</span>
                     </span>
                   </button>
                   <div class="btn-group" ngbDropdown role="group" display="dynamic" [attr.aria-label]="t('read-options-alt')">
-                    <button type="button" class="btn btn-outline-primary dropdown-toggle-split" ngbDropdownToggle [attr.aria-label]="t('read-options-alt')"></button>
+                    <button type="button" class="btn btn-outline-primary dropdown-toggle-split" [disabled]="noAvailableChapters()" ngbDropdownToggle [attr.aria-label]="t('read-options-alt')"></button>
                     <div class="dropdown-menu" ngbDropdownMenu>
                       <button ngbDropdownItem (click)="read(true)">
                         <span>

@@ -10,7 +10,7 @@ import {
   signal
 } from '@angular/core';
 import {NgbActiveModal, NgbCollapse} from '@ng-bootstrap/ng-bootstrap';
-import {forkJoin, map, of, switchMap} from 'rxjs';
+import {finalize, forkJoin, map, of, switchMap} from 'rxjs';
 import {takeUntilDestroyed} from "@angular/core/rxjs-interop";
 import {TypeaheadComponent} from "../../../typeahead/_components/typeahead.component";
 import {CoverImageChooserComponent} from "../../cover-image-chooser/cover-image-chooser.component";
@@ -63,6 +63,7 @@ import {PublicationStatusDto} from "../../../_models/metadata/publication-status
 import {SeriesMetadata} from "../../../_models/metadata/series-metadata";
 import {LooseLeafOrDefaultNumber, SpecialVolumeNumber} from "../../../_models/chapter";
 import {Language} from "../../../_models/metadata/language";
+import {EpubScanPreview} from '../../../_models/series-detail/chapter-index';
 import {EpubOrganization, Series} from "../../../_models/series";
 import {Tag} from "../../../_models/tag";
 import {AllMetadataProviders, MetadataProvider} from "../../../_models/kavitaplus/metadata-provider.enum";
@@ -488,6 +489,27 @@ export class EditSeriesModalComponent implements OnInit {
 
   protected readonly LooseLeafOrDefaultNumber = LooseLeafOrDefaultNumber;
   protected readonly MangaFormat = MangaFormat;
+  protected readonly preview = signal<EpubScanPreview | null>(null);
+  protected readonly previewLoading = signal(false);
+  protected readonly previewFailed = signal(false);
+
+  protected previewScan() {
+    if (this.previewLoading() || !this.accountService.hasAdminRole()) return;
+    const id = this.series().id;
+    this.previewLoading.set(true);
+    this.preview.set(null);
+    this.previewFailed.set(false);
+    this.seriesService.previewEpubScan(id).pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.previewLoading.set(false))
+    ).subscribe({
+      next: result => {
+        if (this.series().id === id) this.preview.set(result);
+      },
+      error: () => this.previewFailed.set(true)
+    });
+  }
+
   protected readonly EpubOrganization = EpubOrganization;
   protected readonly supportsChapterMode = computed(() =>
     this.series().format === MangaFormat.EPUB &&

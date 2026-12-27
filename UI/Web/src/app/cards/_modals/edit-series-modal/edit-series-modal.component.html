@@ -22,6 +22,41 @@
               <option [value]="EpubOrganization.Chapters">{{t('epub-chapters')}}</option>
             </select>
             <div id="epub-organization-help" class="form-text">{{t('epub-help')}}</div>
+            @if (accountService.hasAdminRole()) {
+              <button type="button" class="btn btn-sm btn-outline-secondary mt-2" (click)="previewScan()" [disabled]="previewLoading()">
+                {{t(previewLoading() ? 'epub-scanning' : 'epub-preview')}}
+              </button>
+              <div class="form-text" aria-live="polite">
+                @if (previewFailed()) {
+                  <span class="text-danger">{{t('epub-preview-failed')}}</span>
+                }
+                @if (preview(); as result) {
+                  @if (result.conflict) {
+                    <div class="alert alert-warning mt-2">{{result.conflict}}</div>
+                  } @else {
+                    <p class="mb-1">{{t('epub-summary', {reused: result.reused, updated: result.updated, moved: result.moved, added: result.added, missing: result.missing})}}</p>
+                    @if (result.fileIssues) {
+                      <p class="mb-1">{{t('epub-issues', {count: result.fileIssues})}}</p>
+                    }
+                    @if (result.changes.length) {
+                      <details>
+                        <summary>{{t('epub-details')}}</summary>
+                        <ul class="overflow-auto text-break" style="max-height: 16rem">
+                          @for (change of result.changes; track $index) {
+                            <li>
+                              <strong>{{t('epub-' + change.action)}}</strong>
+                              @if (change.chapterId) { #{{change.chapterId}} }
+                              @if (change.previousName) { {{change.previousName}} → }
+                              {{change.fileName}}
+                            </li>
+                          }
+                        </ul>
+                      </details>
+                    }
+                  }
+                }
+              </div>
+            }
           </div>
         }
         <div class="row">

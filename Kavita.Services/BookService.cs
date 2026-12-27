@@ -948,6 +948,12 @@ public partial class BookService(
         return false;
     }
 
+    internal static int CountEpubPages(string filePath)
+    {
+        using var epubBook = EpubReader.OpenBook(filePath, LenientBookReaderOptions);
+        return epubBook.GetReadingOrder().Count;
+    }
+
     public int GetNumberOfPages(string filePath)
     {
         if (!IsValidFile(filePath)) return 0;
@@ -960,8 +966,7 @@ public partial class BookService(
                 return docReader.GetPageCount();
             }
 
-            using var epubBook = EpubReader.OpenBook(filePath, LenientBookReaderOptions);
-            return epubBook.GetReadingOrder().Count;
+            return CountEpubPages(filePath);
         }
         catch (Exception ex)
         {
