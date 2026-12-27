@@ -62,6 +62,7 @@ public class Library : IEntityDate, IHasCoverImageFile
     /// Should Kavita remove sort articles "The" for the sort name
     /// </summary>
     public bool RemovePrefixForSortName { get; set; } = false;
+    public bool EpubsAsChapters { get; set; }
     /// <summary>
     /// Should series inherit web links from the first chapter/volume
     /// </summary>

@@ -29,6 +29,30 @@ namespace Kavita.Database.Repositories;
 
 public class ChapterRepository(DataContext context, IMapper mapper) : IChapterRepository
 {
+    public async Task<IReadOnlyList<ChapterIndexEntryDto>> GetChapterIndexAsync(int seriesId, int userId,
+        CancellationToken ct = default)
+    {
+        return await context.Chapter
+            .Where(c => c.Volume.SeriesId == seriesId)
+            .ApplyDefaultChapterOrdering()
+            .Select(c => new ChapterIndexEntryDto(
+                c.Id,
+                c.VolumeId,
+                c.IsSpecial ? string.Empty : c.MinNumber != ParserConstants.DefaultChapterNumber
+                    ? c.Range
+                    : c.Volume.MinNumber == ParserConstants.LooseLeafVolumeNumber ||
+                      c.Volume.MinNumber == ParserConstants.SpecialVolumeNumber
+                        ? string.Empty : c.Volume.LookupName,
+                c.TitleName != string.Empty ? c.TitleName : c.Title ?? string.Empty,
+                c.IsSpecial,
+                c.Files.Count,
+                c.Files.Sum(f => (long?)f.Bytes) ?? 0,
+                c.Pages,
+                c.UserProgress.Where(p => p.AppUserId == userId).Max(p => (int?)p.PagesRead) ?? 0,
+                c.UserProgress.Any(p => p.AppUserId == userId && !string.IsNullOrEmpty(p.BookScrollId))))
+            .ToListAsync(ct);
+    }
+
     public void Update(Chapter chapter)
     {
         context.Entry(chapter).State = EntityState.Modified;

@@ -255,6 +255,10 @@ public class SeriesController(
         series.NameLocked = updateSeries.NameLocked;
         series.SortNameLocked = updateSeries.SortNameLocked;
         series.LocalizedNameLocked = updateSeries.LocalizedNameLocked;
+        if (updateSeries.EpubOrganization.HasValue)
+        {
+            series.EpubOrganization = updateSeries.EpubOrganization.Value;
+        }
 
         ExternalMetadataIdHelper.SetExternalMetadataIds(series, updateSeries);
 
@@ -513,6 +517,15 @@ public class SeriesController(
         return Ok(val.ToDescription());
     }
 
+    [SeriesAccess]
+    [HttpGet("chapter-index")]
+    public async Task<ActionResult<IReadOnlyList<ChapterIndexEntryDto>>> GetChapterIndex(int seriesId)
+    {
+        var ct = HttpContext.RequestAborted;
+        if (!await unitOfWork.UserRepository.HasAccessToSeries(UserId, seriesId, ct)) return Forbid();
+        return Ok(await unitOfWork.ChapterRepository.GetChapterIndexAsync(seriesId, UserId, ct));
+    }
+
     /// <summary>
     /// Get a special DTO for Series Detail page.
     /// </summary>
@@ -521,12 +534,12 @@ public class SeriesController(
     /// <remarks>Do not rely on this API externally. May change without hesitation. </remarks>
     [SeriesAccess]
     [HttpGet("series-detail")]
-    public async Task<ActionResult<SeriesDetailDto>> GetSeriesDetailBreakdown(int seriesId)
+    public async Task<ActionResult<SeriesDetailDto>> GetSeriesDetailBreakdown(int seriesId, [FromQuery] bool compact = false)
     {
         var ct = HttpContext.RequestAborted;
         try
         {
-            return await seriesService.GetSeriesDetail(seriesId, UserId, ct);
+            return await seriesService.GetSeriesDetail(seriesId, UserId, ct, compact);
         }
         catch (KavitaException ex)
         {

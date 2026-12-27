@@ -49,6 +49,7 @@ public sealed record UpdateLibraryDto
     /// <inheritdoc cref="Library.RemovePrefixForSortName"/>
     [Required]
     public bool RemovePrefixForSortName { get; init; }
+    public bool? EpubsAsChapters { get; init; }
     /// <inheritdoc cref="Library.InheritWebLinksFromFirstChapter"/>
     [Required]
     public bool InheritWebLinksFromFirstChapter { get; init; }

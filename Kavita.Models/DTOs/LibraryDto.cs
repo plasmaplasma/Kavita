@@ -80,6 +80,7 @@ public sealed record LibraryDto : LiteLibraryDto, IHasCoverImageDto
     /// Should Kavita remove sort articles "The" for the sort name
     /// </summary>
     public bool RemovePrefixForSortName { get; set; } = false;
+    public bool EpubsAsChapters { get; set; }
     /// <inheritdoc cref="Library.InheritWebLinksFromFirstChapter"/>
     public bool InheritWebLinksFromFirstChapter { get; init; }
     /// <inheritdoc cref="Library.DefaultLanguage"/>

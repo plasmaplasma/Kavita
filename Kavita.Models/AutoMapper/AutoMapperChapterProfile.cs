@@ -30,6 +30,9 @@ public class AutoMapperChapterProfile : Profile
             .ForMember(dest => dest.LibraryType, opt => opt.MapFrom(src => src.Volume.Series.Library.Type));
 
         CreateMap<Chapter, ReadingOrderChapter>()
+            .ForMember(dest => dest.PositionUpdatedUtc, opt => opt.MapFrom(src =>
+                src.UserProgress.Where(p => p.AppUserId == userId)
+                    .Max(p => (DateTime?)p.LastModifiedUtc)))
             .ForMember(dest => dest.HasBookPosition, opt => opt.MapFrom(src =>
                 src.UserProgress.Any(p => p.AppUserId == userId && !string.IsNullOrEmpty(p.BookScrollId))))
             .ForCtorParam(nameof(ReadingOrderChapter.PagesRead), opt => opt.MapFrom(src =>

@@ -64,6 +64,7 @@ public interface IChapterRepository
     /// Every chapter of the series in reading order (volumes, loose chapters, specials) with the user's progress
     /// </summary>
     Task<IList<ReadingOrderChapter>> GetReadingOrderAsync(int seriesId, int userId, CancellationToken ct = default);
+    Task<IReadOnlyList<ChapterIndexEntryDto>> GetChapterIndexAsync(int seriesId, int userId, CancellationToken ct = default);
     /// <summary>
     /// Chapter ids referenced by currently active reading sessions. These chapters are
     /// being read right now, so their page cache must not be wiped by maintenance jobs.

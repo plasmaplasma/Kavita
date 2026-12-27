@@ -50,6 +50,14 @@ namespace Kavita.Database.Repositories;
 
 public class SeriesRepository(DataContext context, IMapper mapper) : ISeriesRepository
 {
+    public Task<bool> UsesChapterOrganizationAsync(int seriesId, CancellationToken ct = default)
+    {
+        return context.Series.AnyAsync(s => s.Id == seriesId && s.Format == MangaFormat.Epub &&
+            (s.Library.Type == LibraryType.Book || s.Library.Type == LibraryType.LightNovel) &&
+            (s.EpubOrganization == EpubOrganization.Chapters ||
+             (s.EpubOrganization == EpubOrganization.Inherit && s.Library.EpubsAsChapters)), ct);
+    }
+
     private readonly Regex _yearRegex = new(@"\d{4}", RegexOptions.Compiled, TimeSpan.FromMilliseconds(500));
     private const int IdLookupBatchSize = 50;
 
