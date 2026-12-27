@@ -1,4 +1,4 @@
-import {ChapterIndexEntry} from '../../../_models/series-detail/chapter-index';
+import {ChapterIndexEntry, chapterState} from '../../../_models/series-detail/chapter-index';
 import {ChapterIndexComponent} from '../../../shared/chapter-index/chapter-index.component';
 import {DOCUMENT, Location, NgClass, NgStyle, NgTemplateOutlet} from '@angular/common';
 import {DownloadEntityType} from '../../../shared/_models/download-queue-item';
@@ -276,6 +276,8 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
   showScrobbleControls = computed(() => this.licenseService.hasActiveLicense() && this.libraryAllowsScrobbling());
 
   protected readonly chapterIndex = signal<ChapterIndexEntry[] | null>(null);
+  protected readonly noAvailableChapters = computed(() =>
+    this.chapterIndex()?.every(entry => chapterState(entry) === 'unavailable') ?? false);
   currentlyReadingChapter = signal<Chapter | null>(null);
   continueReadingTitle = computed(() => {
     const currentlyReadingChp = this.currentlyReadingChapter();
@@ -365,7 +367,7 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
   });
   totalSize = computed(() => {
     const index = this.chapterIndex();
-    if (index) return index.reduce((total, entry) => total + entry.bytes, 0);
+    if (index) return index.reduce((total, entry) => total + (entry.fileMissing ? 0 : entry.bytes), 0);
     const seen = new Set<number>();
     let total = 0;
 
@@ -693,8 +695,6 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
       this.readingTimeLeft.set(timeLeft);
     });
 
-    this.setContinuePoint();
-
     this.colorScapeService.loadColorScape(ColorScapeKind.Series, this.seriesId()).subscribe();
 
     if (loadExternal) {
@@ -715,6 +715,7 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
       this.totalCount.set(detail.totalCount);
 
       this.chapterIndex.set(detail.chapterIndex ?? null);
+      this.setContinuePoint();
       this.specials.set(detail.specials);
       this.chapters.set(detail.chapters);
       this.volumes.set(detail.volumes);
@@ -909,17 +910,22 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
   }
 
   setContinuePoint() {
-    this.readerService.hasSeriesProgress(this.seriesId()).subscribe(hasProgress => {
-      this.hasReadingProgress.set(hasProgress);
+    const seriesId = this.seriesId();
+    this.readerService.hasSeriesProgress(seriesId).subscribe(hasProgress => {
+      if (this.seriesId() === seriesId) this.hasReadingProgress.set(hasProgress);
     });
 
-    this.readerService.getCurrentChapter(this.seriesId()).subscribe(chapter => {
-      this.currentlyReadingChapter.set(chapter);
+    if (this.noAvailableChapters()) {
+      this.currentlyReadingChapter.set(null);
+      return;
+    }
+    this.readerService.getCurrentChapter(seriesId).subscribe(chapter => {
+      if (this.seriesId() === seriesId) this.currentlyReadingChapter.set(chapter);
     });
   }
 
   read(incognitoMode: boolean = false) {
-    if (this.bulkSelectionService.hasSelections()) return;
+    if (this.noAvailableChapters() || this.bulkSelectionService.hasSelections()) return;
 
     this.readerService.readSeries(this.series()!, incognitoMode);
   }

@@ -9,13 +9,30 @@ export interface ChapterIndexEntry {
   pages: number;
   pagesRead: number;
   hasBookPosition: boolean;
+  fileMissing: boolean;
 }
 
 export type ChapterState = 'unread' | 'reading' | 'read' | 'unavailable';
 
 export function chapterState(entry: ChapterIndexEntry): ChapterState {
-  if (entry.pages <= 0 || entry.fileCount === 0) return 'unavailable';
+  if (entry.fileMissing || entry.pages <= 0 || entry.fileCount === 0) return 'unavailable';
   if (entry.pagesRead >= entry.pages) return 'read';
   if (entry.pagesRead > 0 || entry.hasBookPosition) return 'reading';
   return 'unread';
+}
+
+export interface EpubScanPreview {
+  reused: number;
+  updated: number;
+  moved: number;
+  added: number;
+  missing: number;
+  fileIssues: number;
+  conflict: string | null;
+  changes: {
+    action: 'added' | 'updated' | 'restored' | 'moved' | 'missing';
+    chapterId: number | null;
+    fileName: string;
+    previousName: string | null;
+  }[];
 }

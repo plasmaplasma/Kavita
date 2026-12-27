@@ -54,6 +54,8 @@ export class ChapterIndexComponent {
   });
 
   protected readonly completed = computed(() => this.rows().filter(r => r.state === 'read').length);
+  protected readonly available = computed(() => this.rows().filter(r => r.state !== 'unavailable').length);
+  protected readonly missing = computed(() => this.entries().filter(e => e.fileMissing).length);
   protected readonly firstUnread = computed(() => this.rows().find(r => r.state === 'unread')?.entry.id);
   protected readonly latest = computed(() => {
     const rows = this.rows();

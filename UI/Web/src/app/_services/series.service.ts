@@ -1,4 +1,4 @@
-import {ChapterIndexEntry} from '../_models/series-detail/chapter-index';
+import {ChapterIndexEntry, EpubScanPreview} from '../_models/series-detail/chapter-index';
 import {HttpClient, HttpParams} from '@angular/common/http';
 import {inject, Injectable} from '@angular/core';
 import {Observable} from 'rxjs';
@@ -232,6 +232,10 @@ export class SeriesService {
 
   getSeriesDetail(seriesId: number, compact = false) {
     return this.httpClient.get<SeriesDetail>(this.baseUrl + 'series/series-detail', {params: {seriesId, compact}});
+  }
+
+  previewEpubScan(seriesId: number) {
+    return this.httpClient.post<EpubScanPreview>(this.baseUrl + 'series/epub-scan-preview', null, {params: {seriesId}});
   }
 
   getChapterIndex(seriesId: number) {
