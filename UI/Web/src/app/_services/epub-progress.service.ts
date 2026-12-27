@@ -3,17 +3,19 @@ import {DestroyRef, effect, inject, Injectable} from '@angular/core';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {translate} from '@jsverse/transloco';
 import {ToastrService} from '@openng/ngx-toastr';
-import {fromEvent, map, Subscription, timeout} from 'rxjs';
+import {defer, EMPTY, filter, fromEvent, map, of, startWith, Subject, Subscription, take, takeWhile, timeout} from 'rxjs';
 import {ProgressBookmark} from '../_models/readers/progress-bookmark';
 import {EpubProgressSave} from '../_models/readers/progress-save';
 import {ChapterIndexEntry} from '../_models/series-detail/chapter-index';
 import {AccountService} from './account.service';
-import {ReaderService} from './reader.service';
+import {ReadingPositionApiService} from './reading-position-api.service';
 
 interface PendingPosition {
   first: EpubProgressSave;
   latest?: EpubProgressSave;
   revision: string;
+  order: number;
+  latestOrder?: number;
 }
 
 const emptyRevision = '0001-01-01T00:00:00';
@@ -21,7 +23,7 @@ const emptyRevision = '0001-01-01T00:00:00';
 @Injectable({providedIn: 'root'})
 export class EpubProgressService {
   private readonly account = inject(AccountService);
-  private readonly reader = inject(ReaderService);
+  private readonly reader = inject(ReadingPositionApiService);
   private readonly toast = inject(ToastrService);
   private readonly pending = new Map<number, PendingPosition>();
   private readonly revisions = new Map<number, string>();
@@ -32,6 +34,8 @@ export class EpubProgressService {
   private retry?: ReturnType<typeof setTimeout>;
   private failures = 0;
   private warned = false;
+  private sequence = 0;
+  private readonly changes = new Subject<void>();
 
   constructor() {
     effect(() => {
@@ -56,6 +60,8 @@ export class EpubProgressService {
     this.conflicts.clear();
     this.lastAcknowledged = undefined;
     this.userId = undefined;
+    this.sequence = 0;
+    this.changes.next();
   }
 
   private connect() {
@@ -70,6 +76,14 @@ export class EpubProgressService {
         for (const item of journal) {
           if (!this.valid(item?.first) || typeof item.revision !== 'string') continue;
           if (item.latest && (!this.valid(item.latest) || item.latest.chapterId !== item.first.chapterId)) continue;
+          if (!Number.isSafeInteger(item.order)) item.order = ++this.sequence;
+          this.sequence = Math.max(this.sequence, item.order);
+          if (item.latest) {
+            if (item.latestOrder === undefined || !Number.isSafeInteger(item.latestOrder)) {
+              item.latestOrder = ++this.sequence;
+            }
+            this.sequence = Math.max(this.sequence, item.latestOrder);
+          }
           this.pending.set(item.first.chapterId, item);
         }
       }
@@ -78,6 +92,26 @@ export class EpubProgressService {
     }
     this.drain();
     return true;
+  }
+
+  whenSynced(seriesId: number) {
+    return defer(() => {
+      if (!this.connect()) return of(undefined);
+      const user = this.userId;
+      return this.changes.pipe(
+        startWith(undefined),
+        takeWhile(() => this.userId === user && this.account.userId() === user),
+        filter(() => !Array.from(this.pending.values()).some(item => item.first.seriesId === seriesId)),
+        take(1),
+        timeout({
+          first: 10000,
+          with: () => {
+            this.toast.warning(translate('book-reader.progress-wait'));
+            return EMPTY;
+          }
+        })
+      );
+    });
   }
 
   private valid(save: EpubProgressSave) {
@@ -154,10 +188,11 @@ export class EpubProgressService {
     if (pending) {
       if (pending.first.pages !== save.pages) return;
       pending.latest = save;
+      pending.latestOrder = ++this.sequence;
     } else {
       const revision = this.revisions.get(id);
       if (!revision) return;
-      this.pending.set(id, {first: save, revision});
+      this.pending.set(id, {first: save, revision, order: ++this.sequence});
     }
     this.persist();
     if (!navigator.onLine && !this.failures) {
@@ -170,8 +205,20 @@ export class EpubProgressService {
   private drain() {
     if (this.request || this.retry || !this.userId || this.account.userId() !== this.userId ||
         this.account.hasReadOnlyRole() || !navigator.onLine) return;
-    const item = this.pending.values().next().value;
+    const item = this.nextPosition();
     if (!item) return;
+    this.send(item);
+  }
+
+  private nextPosition() {
+    let item: PendingPosition | undefined;
+    for (const candidate of this.pending.values()) {
+      if (!item || candidate.order < item.order) item = candidate;
+    }
+    return item;
+  }
+
+  private send(item: PendingPosition) {
     const id = item.first.chapterId;
     const request = this.reader.saveEpubProgress(item.first, item.revision).pipe(timeout(15000)).subscribe({
       next: result => {
@@ -186,12 +233,13 @@ export class EpubProgressService {
           this.revisions.set(id, result.lastModifiedUtc);
           const latest = item.latest;
           if (latest && (latest.page !== item.first.page || latest.bookScrollId !== item.first.bookScrollId)) {
-            this.pending.set(id, {first: latest, revision: result.lastModifiedUtc});
+            this.pending.set(id, {first: latest, revision: result.lastModifiedUtc, order: item.latestOrder ?? item.order});
           } else {
             this.pending.delete(id);
           }
         }
         this.persist();
+        this.changes.next();
         this.drain();
       },
       error: error => {
@@ -201,6 +249,7 @@ export class EpubProgressService {
           this.pending.delete(id);
           this.persist();
           this.conflicts.add(id);
+          this.changes.next();
           this.toast.error(translate('book-reader.progress-rejected'));
           this.drain();
           return;

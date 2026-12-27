@@ -9,8 +9,8 @@ import {HourEstimateRange} from '../_models/series-detail/hour-estimate-range';
 import {MangaFormat} from '../_models/manga-format';
 import {BookmarkInfo} from '../_models/manga-reader/bookmark-info';
 import {PageBookmark} from '../_models/readers/page-bookmark';
-import {EpubProgressSave} from '../_models/readers/progress-save';
-import {ProgressBookmark} from '../_models/readers/progress-bookmark';
+import {EpubProgressService} from './epub-progress.service';
+import {ReadingPositionApiService} from './reading-position-api.service';
 import {FileDimension} from '../manga-reader/_models/file-dimension';
 import screenfull from 'screenfull';
 import {TextResonse} from '../_types/text-response';
@@ -69,6 +69,8 @@ export class ReaderService {
   private readonly modalService = inject(ModalService);
   private readonly seriesService = inject(SeriesService);
   private readonly reviewService = inject(ReviewService);
+  private readonly positions = inject(ReadingPositionApiService);
+  private readonly epubProgress = inject(EpubProgressService);
 
   baseUrl = environment.apiUrl;
   encodedKey: string = '';
@@ -246,16 +248,8 @@ export class ReaderService {
     return this.httpClient.get<BookmarkInfo>(this.baseUrl + 'reader/bookmark-info?seriesId=' + seriesId);
   }
 
-  saveEpubProgress(save: EpubProgressSave, lastModifiedUtc: string) {
-    const {libraryId, seriesId, volumeId, chapterId, page, bookScrollId} = save;
-    return this.httpClient.post<{accepted: boolean, lastModifiedUtc?: string}>(this.baseUrl + 'reader/epub-progress', {
-      position: {libraryId, seriesId, volumeId, chapterId, pageNum: page, bookScrollId, lastModifiedUtc},
-      pages: save.pages
-    });
-  }
-
   getProgress(chapterId: number) {
-    return this.httpClient.get<ProgressBookmark>(this.baseUrl + 'reader/get-progress?chapterId=' + chapterId);
+    return this.positions.getProgress(chapterId);
   }
 
   getPageUrl(chapterId: number, page: number) {
@@ -330,7 +324,9 @@ export class ReaderService {
   }
 
   getCurrentChapter(seriesId: number) {
-    return this.httpClient.get<Chapter>(this.baseUrl + 'reader/continue-point?seriesId=' + seriesId);
+    return this.epubProgress.whenSynced(seriesId).pipe(
+      switchMap(() => this.httpClient.get<Chapter>(this.baseUrl + 'reader/continue-point?seriesId=' + seriesId))
+    );
   }
 
   getTimeLeft(seriesId: number) {
@@ -718,15 +714,21 @@ export class ReaderService {
   }
 
   private shouldPromptForSeriesReread(seriesId: number, libraryId: number) {
-    return this.httpClient.get<RereadPrompt>(this.baseUrl + `reader/prompt-reread/series?seriesId=${seriesId}&libraryId=${libraryId}`);
+    return this.epubProgress.whenSynced(seriesId).pipe(
+      switchMap(() => this.httpClient.get<RereadPrompt>(this.baseUrl + `reader/prompt-reread/series?seriesId=${seriesId}&libraryId=${libraryId}`))
+    );
   }
 
   private shouldPromptForVolumeReread(libraryId: number, seriesId: number, volumeId: number) {
-    return this.httpClient.get<RereadPrompt>(this.baseUrl + `reader/prompt-reread/volume?libraryId=${libraryId}&seriesId=${seriesId}&volumeId=${volumeId}`);
+    return this.epubProgress.whenSynced(seriesId).pipe(
+      switchMap(() => this.httpClient.get<RereadPrompt>(this.baseUrl + `reader/prompt-reread/volume?libraryId=${libraryId}&seriesId=${seriesId}&volumeId=${volumeId}`))
+    );
   }
 
   private shouldPromptForChapterReread(libraryId: number, seriesId: number, chapterId: number) {
-    return this.httpClient.get<RereadPrompt>(this.baseUrl + `reader/prompt-reread/chapter?libraryId=${libraryId}&seriesId=${seriesId}&chapterId=${chapterId}`);
+    return this.epubProgress.whenSynced(seriesId).pipe(
+      switchMap(() => this.httpClient.get<RereadPrompt>(this.baseUrl + `reader/prompt-reread/chapter?libraryId=${libraryId}&seriesId=${seriesId}&chapterId=${chapterId}`))
+    );
   }
 
   readSeries(series: Series, incognitoMode: boolean = false) {

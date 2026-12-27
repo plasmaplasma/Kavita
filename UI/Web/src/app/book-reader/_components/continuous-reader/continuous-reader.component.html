@@ -16,7 +16,7 @@
       <app-continuous-tools [section]="current" [location]="snapshot()" [selection]="selection()"
                             [libraryId]="libraryId()" [seriesId]="seriesId()" [incognito]="incognito()" [dividers]="dividers()"
                             (clear)="clearSelection()" (jump)="navigate($event)"
-                            (toggleDividers)="dividers.set(!dividers())" (standard)="standard.emit()" />
+                            (toggleDividers)="toggleDividers()" (standard)="standard.emit()" />
     } @else {
       <button type="button" [title]="t('standard')" [attr.aria-label]="t('standard')" (click)="standard.emit()"><i class="fa-solid fa-book-open"></i></button>
     }

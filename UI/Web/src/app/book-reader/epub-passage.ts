@@ -1,3 +1,16 @@
+export const passageBlocks = 'p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,figure,img,td';
+
+export function passageAt(root: Element, surface: Document | ShadowRoot, x: number, y: number): Element | null {
+  for (const offset of [0, 12, 28, -12]) {
+    const hit = surface.elementFromPoint(x, y + offset);
+    if (!hit || !root.contains(hit)) continue;
+    const block = hit.closest(passageBlocks);
+    if (block && root.contains(block)) return block;
+    if (hit !== root && !hit.children.length && !hit.closest('app-epub-highlight,.no-observe')) return hit;
+  }
+  return null;
+}
+
 export function resolvePassage(root: Element, path: string): Element | null {
   if (path.includes('/app-book-reader[')) return null;
   let node = root;
