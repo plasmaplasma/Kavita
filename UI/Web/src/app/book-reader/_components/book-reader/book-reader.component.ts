@@ -608,9 +608,10 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       const ready = !this.isLoading() && !!this.page();
       const drawerOpen = this.epubMenuService.isDrawerOpen();
       untracked(() => {
-        if (drawerOpen || this.readingListMode) return;
+        if (drawerOpen) return;
         if (enabled && ready && !this.streamStart()) {
           this.flushScroll();
+          this.pageChanged.next();
           this.streamStart.set({
             chapterId: this.chapterId,
             pageNum: this.pageNum(),
@@ -694,7 +695,8 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       const annotationEvent = this.annotationService.events();
       const pageNum = this.pageNum();
 
-      if (this.streamStart() || annotationEvent == null || annotationEvent.pageNumber !== pageNum) return;
+      if (this.streamStart() || !annotationEvent || annotationEvent.annotation.chapterId !== this.chapterId ||
+          annotationEvent.pageNumber !== pageNum) return;
       if (this.firstLoad) return;
 
       if (annotationEvent.type === 'edit') return; // Let signalR propagate state (or component can)
@@ -1830,6 +1832,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.isLoading.set(false);
     this.cdRef.markForCheck();
 
+    if (this.readerSettingsService.continuous()) return;
     this.annotationService.getAllAnnotations(this.chapterId).pipe(
       takeUntil(this.pageChanged),
       takeUntilDestroyed(this.destroyRef)
@@ -2499,7 +2502,13 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   }
 
   protected closeStream(id: number) {
-    this.readerService.closeReader(this.libraryId, this.seriesId, id, false);
+    this.readerService.closeReader(this.libraryId, this.seriesId, id, this.readingListMode, this.readingListId);
+  }
+
+  protected continueList(id: number) {
+    this.isLoading.set(true);
+    this.streamStart.set(null);
+    this.jumpToChapter(id);
   }
 
   toggleDrawer(id = this.chapterId) {
@@ -2812,7 +2821,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       if (action === 'loadPage') {
         this.setPageNum(res.page);
         if (res.xPath != null) {
-          this.loadPage(res.xPath);
+          this.loadPage(this.readerService.scopeBookReaderXpath(res.xPath));
         }
         return;
       } else if (action === 'removeBookmark') {
@@ -2822,7 +2831,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
         if (res === null) return;
 
         this.setPageNum(res.pageNumber);
-        this.loadPage(res.part);
+        this.loadPage(this.readerService.scopeBookReaderXpath(res.part ?? ''));
     });
   }
 

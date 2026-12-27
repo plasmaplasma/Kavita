@@ -205,6 +205,7 @@
 @if (streamStart(); as location) {
   <app-continuous-reader [style.background-color]="readerSettingsService.activeTheme()?.colorHash" [start]="location" [libraryId]="libraryId" [seriesId]="seriesId"
                          [incognito]="incognitoMode()" (closed)="closeStream($event)"
+                         [listId]="readingListMode ? readingListId : -1" (boundary)="continueList($event)"
                          (settings)="toggleDrawer($event)" (standard)="readerSettingsService.updateLayoutMode(standardLayout)" />
 }
 

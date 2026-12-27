@@ -1,7 +1,6 @@
-import {ChangeDetectionStrategy, Component, inject, input, output} from '@angular/core';
+import {ChangeDetectionStrategy, Component, input, output} from '@angular/core';
 import {PersonalToC} from "../../../_models/readers/personal-toc";
 import {TranslocoDirective} from "@jsverse/transloco";
-import {ReaderService} from "../../../_services/reader.service";
 
 @Component({
   selector: 'app-text-bookmark-item',
@@ -13,8 +12,6 @@ import {ReaderService} from "../../../_services/reader.service";
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TextBookmarkItemComponent {
-  private readonly readerService = inject(ReaderService);
-
   bookmark = input.required<PersonalToC>();
 
   readonly loadBookmark = output<PersonalToC>();
@@ -31,10 +28,7 @@ export class TextBookmarkItemComponent {
     evt.stopPropagation();
     evt.preventDefault();
 
-    const bookmark = {...this.bookmark()};
-    bookmark.bookScrollId = this.readerService.scopeBookReaderXpath(bookmark.bookScrollId ?? '');
-
-    this.loadBookmark.emit(bookmark);
+    this.loadBookmark.emit(this.bookmark());
   }
 
 }

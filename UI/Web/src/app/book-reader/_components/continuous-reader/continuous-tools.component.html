@@ -1,0 +1,40 @@
+<ng-container *transloco="let t; prefix: 'continuous-reader'">
+  <div ngbDropdown placement="bottom-end">
+    <button type="button" ngbDropdownToggle class="btn text-reset" [attr.aria-label]="t('tools')" [title]="t('tools')">
+      <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+    </button>
+    <div ngbDropdownMenu>
+      <button type="button" ngbDropdownItem (click)="contents()">{{t('toc')}}</button>
+      <button type="button" ngbDropdownItem (click)="bookmarks()">{{t('bookmarks')}}</button>
+      <button type="button" ngbDropdownItem [disabled]="loading()" (click)="notes()">{{t('notes')}}</button>
+      @if (!incognito()) {
+        <button type="button" ngbDropdownItem [disabled]="saving()" (click)="bookmark(dialog)">{{t('new-bookmark')}}</button>
+      }
+      <div class="dropdown-divider"></div>
+      <button type="button" ngbDropdownItem (click)="toggleDividers.emit()">{{t(dividers() ? 'hide-dividers' : 'dividers')}}</button>
+      <button type="button" ngbDropdownItem (click)="standard.emit()">{{t('standard')}}</button>
+    </div>
+  </div>
+  @if (!incognito()) {
+    @if (selection(); as passage) {
+      <div class="position-fixed bottom-0 start-50 translate-middle-x mb-4 p-1 text-nowrap shadow bg-body rounded" role="group"
+           [attr.aria-label]="t('selection')" (pointerdown)="$event.preventDefault()">
+        <button type="button" class="btn btn-primary" (click)="annotate(passage)">{{t('annotate')}}</button>
+        <button type="button" class="btn btn-secondary ms-1" (click)="bookmark(dialog, passage)">{{t('bookmark')}}</button>
+        <button type="button" class="btn btn-close mx-2" (click)="clear.emit()" [attr.aria-label]="t('cancel')"></button>
+      </div>
+    }
+  }
+  <ng-template #dialog let-modal>
+    <form (submit)="$event.preventDefault(); modal.close(name.value)">
+      <div class="modal-body">
+        <label id="passage-title" for="passage-name" class="form-label">{{t('new-bookmark')}}</label>
+        <input id="passage-name" #name ngbAutofocus required pattern=".*\S.*" class="form-control" maxlength="200">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" (click)="modal.dismiss()">{{t('cancel')}}</button>
+        <button type="submit" class="btn btn-primary">{{t('save')}}</button>
+      </div>
+    </form>
+  </ng-template>
+</ng-container>

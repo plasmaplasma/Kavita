@@ -96,10 +96,7 @@ export class ViewBookmarkDrawerComponent {
   }
 
   goToBookmark(bookmark: PageBookmark) {
-    const bookmarkCopy = {...bookmark};
-    bookmarkCopy.xPath = this.readerService.scopeBookReaderXpath(bookmarkCopy.xPath ?? '');
-
-    this.loadPage.emit(bookmarkCopy);
+    this.loadPage.emit(bookmark);
   }
 
   deleteBookmark(bookmark: PageBookmark) {
