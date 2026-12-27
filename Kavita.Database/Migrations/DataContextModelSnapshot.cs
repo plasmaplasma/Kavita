@@ -1892,6 +1892,9 @@ namespace Kavita.Database.Migrations
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("EpubPassageKey")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("KoboSpan")
                         .HasColumnType("TEXT");
 

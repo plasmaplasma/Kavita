@@ -16,6 +16,11 @@ function sameFile(left: EpubFile, right: EpubFile) {
   return left.pages === right.pages && (left.epubContentHash ?? null) === (right.epubContentHash ?? null);
 }
 
+function samePosition(left: EpubProgressSave, right: EpubProgressSave) {
+  return left.chapterId === right.chapterId && sameFile(left, right) && left.page === right.page &&
+    left.bookScrollId === right.bookScrollId && left.epubPassageKey === right.epubPassageKey;
+}
+
 interface PendingPosition {
   first: EpubProgressSave;
   latest?: EpubProgressSave;
@@ -125,7 +130,8 @@ export class EpubProgressService {
     return Number.isInteger(save?.chapterId) && save.chapterId > 0 &&
       Number.isInteger(save.pages) && save.pages > 0 &&
       Number.isInteger(save.page) && save.page >= 0 && save.page <= save.pages &&
-      (save.bookScrollId == null || typeof save.bookScrollId === 'string');
+      (save.bookScrollId == null || typeof save.bookScrollId === 'string') &&
+      (save.epubPassageKey == null || /^v1:[0-9a-f]{16}$/.test(save.epubPassageKey));
   }
 
   private get key() {
@@ -163,7 +169,8 @@ export class EpubProgressService {
         const saved = item.latest ?? item.first;
         if (!sameFile(saved, result.chapter)) return result;
         const progress: ProgressBookmark = {
-          ...result.progress, pageNum: saved.page, bookScrollId: saved.bookScrollId ?? undefined
+          ...result.progress, pageNum: saved.page, bookScrollId: saved.bookScrollId ?? undefined,
+          epubPassageKey: saved.epubPassageKey
         };
         return {...result, progress};
       }
@@ -194,8 +201,7 @@ export class EpubProgressService {
     if (this.conflicts.has(id)) return;
     const pending = this.pending.get(id);
     const last = pending?.latest ?? pending?.first ?? this.lastAcknowledged;
-    if (last?.chapterId === id && last.page === save.page && sameFile(last, save) &&
-        last.bookScrollId === save.bookScrollId) return;
+    if (last && samePosition(last, save)) return;
     if (pending) {
       if (!sameFile(pending.first, save)) return;
       pending.latest = save;
@@ -243,7 +249,7 @@ export class EpubProgressService {
           this.lastAcknowledged = item.first;
           this.revisions.set(id, result.lastModifiedUtc);
           const latest = item.latest;
-          if (latest && (latest.page !== item.first.page || latest.bookScrollId !== item.first.bookScrollId)) {
+          if (latest && !samePosition(latest, item.first)) {
             this.pending.set(id, {first: latest, revision: result.lastModifiedUtc, order: item.latestOrder ?? item.order});
           } else {
             this.pending.delete(id);

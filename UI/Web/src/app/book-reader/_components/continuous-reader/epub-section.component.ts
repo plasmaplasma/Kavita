@@ -1,4 +1,4 @@
-import {passageAt, passageBlocks, passagePath, resolvePassage} from '../../epub-passage';
+import {passageAt, passageBlocks, passagePath, restorePassage} from '../../epub-passage';
 import {
   AfterViewInit, DestroyRef, ViewContainerRef, ChangeDetectionStrategy, Component, ElementRef, ViewEncapsulation, effect, inject, input, output, viewChild
 } from '@angular/core';
@@ -108,8 +108,8 @@ export class EpubSectionComponent implements AfterViewInit {
     return content.firstElementChild ?? content;
   }
 
-  target(path?: string): Element {
-    return path ? resolvePassage(this.root, path) ?? this.root : this.root;
+  target(path?: string, key?: string | null): Element {
+    return path ? restorePassage(this.root, path, key) ?? this.root : this.root;
   }
 
   passage(y: number): Element {

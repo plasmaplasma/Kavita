@@ -2,6 +2,7 @@ import {
   AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, DestroyRef, ElementRef,
   HostListener, OnDestroy, TemplateRef, computed, effect, untracked, inject, input, output, signal, viewChild, viewChildren
 } from '@angular/core';
+import {passageKey} from '../../epub-passage';
 import {DomSanitizer} from '@angular/platform-browser';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {NgbModal} from '@ng-bootstrap/ng-bootstrap';
@@ -146,7 +147,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
       this.mount(this.sections().map(s => s === previous ? updated : s));
       if (active) {
         const view = this.rendered().find(v => v.section() === updated)!;
-        const target = view.target(this.location?.bookScrollId);
+        const target = view.target(this.location?.bookScrollId, this.location?.epubPassageKey);
         this.moveBy(target.getBoundingClientRect().top - this.port.getBoundingClientRect().top - offset);
         this.activate(view, target);
       }
@@ -235,7 +236,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
       this.busy.set(false);
       this.mount([section]);
       const view = this.rendered()[0];
-      const element = view.target(target.bookScrollId);
+      const element = view.target(target.bookScrollId, target.epubPassageKey);
       const top = target.bookScrollId ? element.getBoundingClientRect().top : view.host.getBoundingClientRect().top;
       this.moveBy(top - this.port.getBoundingClientRect().top - 12);
       this.activate(view, element);
@@ -378,7 +379,10 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
     this.active.set(section);
     this.finished.set(section.entry.pagesRead >= section.entry.pages);
     this.anchor = {element, offset: element.getBoundingClientRect().top - this.port.getBoundingClientRect().top};
-    this.location = {chapterId: section.entry.id, pageNum: section.page, bookScrollId: view.path(element)};
+    this.location = {
+      chapterId: section.entry.id, pageNum: section.page,
+      bookScrollId: view.path(element), epubPassageKey: passageKey(element)
+    };
   }
 
   protected toggleDividers() {
@@ -436,7 +440,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
     this.progress.save({
       pages: entry.pages, epubContentHash: entry.epubContentHash,
       libraryId: this.libraryId(), seriesId: this.seriesId(), volumeId: entry.volumeId,
-      chapterId: entry.id, page, bookScrollId: location.bookScrollId
+      chapterId: entry.id, page, bookScrollId: location.bookScrollId, epubPassageKey: location.epubPassageKey
     });
     entry.pagesRead = page;
     entry.hasBookPosition = true;

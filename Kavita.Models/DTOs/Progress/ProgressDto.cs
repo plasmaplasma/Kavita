@@ -15,6 +15,8 @@ public sealed record ProgressDto
     /// on pages that combine multiple "chapters".
     /// </summary>
     public string? BookScrollId { get; set; }
+    [System.ComponentModel.DataAnnotations.RegularExpression("^v1:[0-9a-f]{16}$")]
+    public string? EpubPassageKey { get; set; }
     public string? KoboSpan { get; set; }
 
     public DateTime LastModifiedUtc { get; set; }

@@ -51,3 +51,35 @@ export function passagePath(root: Element, element: Element): string {
   }
   return ['//body', ...parts].join('/');
 }
+
+function hex(value: number): string {
+  return (value >>> 0).toString(16).padStart(8, '0');
+}
+
+export function passageKey(element: Element | null): string | undefined {
+  if (!element?.matches(passageBlocks) || element.querySelector(passageBlocks)) return undefined;
+  const text = element.textContent?.normalize('NFC').replace(/\u00ad/g, '').replace(/\s+/gu, ' ').trim();
+  if (!text || text.length < 8) return undefined;
+
+  let first = 0x811c9dc5;
+  let second = 0x9e3779b9;
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    first = Math.imul(first ^ unit, 0x01000193);
+    second = Math.imul(second ^ unit, 0x85ebca6b);
+  }
+  return 'v1:' + hex(first) + hex(second);
+}
+
+export function restorePassage(root: Element, path: string, key?: string | null): Element | null {
+  const original = resolvePassage(root, path);
+  if (!key || !/^v1:[0-9a-f]{16}$/.test(key) || passageKey(original) === key) return original;
+
+  let match: Element | null = null;
+  for (const candidate of Array.from(root.querySelectorAll(passageBlocks))) {
+    if (passageKey(candidate) !== key) continue;
+    if (match) return original;
+    match = candidate;
+  }
+  return match ?? original;
+}

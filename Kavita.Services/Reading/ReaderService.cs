@@ -156,6 +156,7 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
 
             userProgress.PagesRead = 0;
             userProgress.BookScrollId = null;
+            userProgress.EpubPassageKey = null;
             userProgress.KoboSpan = null;
             userProgress.SeriesId = seriesId;
             userProgress.MarkModified();
@@ -233,23 +234,31 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
         try
         {
             var userProgress = await unitOfWork.AppUserProgressRepository.GetUserProgressAsync(progressDto.ChapterId, userId, ct);
+            if (string.IsNullOrWhiteSpace(progressDto.BookScrollId)) progressDto.BookScrollId = null;
             var oldProgress = userProgress?.PagesRead ?? 0;
+            if (request == null || progressDto.BookScrollId == null) progressDto.EpubPassageKey = null;
+            if (userProgress != null && progressDto.BookScrollId != null && oldProgress == progressDto.PageNum &&
+                userProgress.BookScrollId == progressDto.BookScrollId)
+            {
+                progressDto.EpubPassageKey ??= userProgress.EpubPassageKey;
+            }
             var current = userProgress?.LastModifiedUtc ?? DateTime.MinValue;
             if (expected.HasValue && current != expected.Value)
             {
                 if (userProgress == null || oldProgress != progressDto.PageNum ||
-                    userProgress.BookScrollId != progressDto.BookScrollId) throw new ProgressConflictException();
+                    userProgress.BookScrollId != progressDto.BookScrollId ||
+                    userProgress.EpubPassageKey != progressDto.EpubPassageKey) throw new ProgressConflictException();
                 progressDto.LastModifiedUtc = current;
                 return true;
             }
 
             // Don't create an empty progress record if there isn't any progress. This prevents Last Read date from being updated when opening a chapter
-            if (string.IsNullOrWhiteSpace(progressDto.BookScrollId)) progressDto.BookScrollId = null;
             if (userProgress == null && progressDto.PageNum == 0 && progressDto.BookScrollId == null) return true;
 
             // If a kobo span is present, always process updates
             if (oldProgress == progressDto.PageNum
                 && userProgress?.BookScrollId == progressDto.BookScrollId
+                && userProgress?.EpubPassageKey == progressDto.EpubPassageKey
                 && userProgress?.KoboSpan == progressDto.KoboSpan)
             {
                 return true;
@@ -276,6 +285,7 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
                     ChapterId = progressDto.ChapterId,
                     LibraryId = progressDto.LibraryId,
                     BookScrollId = progressDto.BookScrollId,
+                    EpubPassageKey = progressDto.EpubPassageKey,
                     KoboSpan = progressDto.KoboSpan,
                     AppUserId = userId,
                 };
@@ -288,6 +298,7 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
                 userProgress.SeriesId = progressDto.SeriesId;
                 userProgress.LibraryId = progressDto.LibraryId;
                 userProgress.BookScrollId = progressDto.BookScrollId;
+                userProgress.EpubPassageKey = progressDto.EpubPassageKey;
                 userProgress.KoboSpan = progressDto.KoboSpan;
 
                 unitOfWork.AppUserProgressRepository.Update(userProgress);

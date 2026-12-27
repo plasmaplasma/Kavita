@@ -1,7 +1,7 @@
 import {ChapterIndexEntry} from '../../../_models/series-detail/chapter-index';
 import {ChapterIndexComponent} from '../../../shared/chapter-index/chapter-index.component';
 import {ContinuousReaderComponent} from '../continuous-reader/continuous-reader.component';
-import {passageAt, passagePath, resolvePassage} from '../../epub-passage';
+import {passageAt, passageKey, passagePath, resolvePassage, restorePassage} from '../../epub-passage';
 import {EpubProgress} from './epub-progress';
 import {
   AfterViewChecked,
@@ -350,6 +350,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
    * Last seen progress part path. This is not descoped.
    */
   lastSeenScrollPartPath: string = '';
+  private lastPassageKey?: string | null;
   /**
    * Library Type used for rendering chapter or issue
    */
@@ -957,12 +958,13 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     }
 
     // Find the element that is on screen to bookmark against
-    const xpath: string | null | undefined = this.getFirstVisibleElementXPath();
-    if (xpath !== null && xpath !== undefined) {
-      this.lastSeenScrollPartPath = xpath;
+    const passage = this.firstVisiblePassage();
+    if (passage) {
+      this.lastSeenScrollPartPath = passage.path;
+      this.lastPassageKey = passageKey(passage.element);
     }
 
-    if (!bypassSave && (xpath || forward)) {
+    if (!bypassSave && (passage || forward)) {
       this.saveProgress(forward && this.isOnLastPage() && this.isScrolledToEnd());
 
       if (this.debugMode()) {
@@ -995,7 +997,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       volumeId: this.volumeId,
       chapterId: this.chapterId,
       page,
-      bookScrollId: this.relativePassage(),
+      bookScrollId: this.relativePassage(), epubPassageKey: this.lastPassageKey,
     });
   }
 
@@ -1176,6 +1178,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.progress.open(progress.pageNum, chapter.pages);
     const location = restore?.chapterId === chapter.id ? restore : progress;
     this.lastSeenScrollPartPath = location.bookScrollId ?? '';
+    this.lastPassageKey = location.epubPassageKey;
     this.setPageNum(location.pageNum);
     this.cdRef.markForCheck();
 
@@ -1186,7 +1189,10 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     if (this.pageNum() >= this.maxPages()) {
       const newPageNum = firstLoad ? this.maxPages() - 1 : 0;
       this.pageNum.set(newPageNum);
-      if (!firstLoad) this.lastSeenScrollPartPath = '';
+      if (!firstLoad) {
+        this.lastSeenScrollPartPath = '';
+        this.lastPassageKey = undefined;
+      }
     }
 
     if (this.annotationToLoad() <= 0) {
@@ -1204,6 +1210,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
           annotation.pageNumber >= 0 && annotation.pageNumber < chapter.pages) {
         this.setPageNum(annotation.pageNumber);
         this.lastSeenScrollPartPath = annotation.xPath ?? '';
+        this.lastPassageKey = undefined;
       }
       this.openInitialPage();
     });
@@ -1217,7 +1224,9 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   private startContinuous(bookScrollId: string) {
     this.invalidatePage();
     this.progress.cancelScroll();
-    this.streamStart.set({chapterId: this.chapterId, pageNum: this.pageNum(), bookScrollId});
+    this.streamStart.set({
+      chapterId: this.chapterId, pageNum: this.pageNum(), bookScrollId, epubPassageKey: this.lastPassageKey
+    });
     this.readingContainer().clear();
     this.page.set(undefined);
     this.isLoading.set(false);
@@ -1230,7 +1239,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     }
 
     this.loadImageBookmarks();
-    this.loadPage(this.lastSeenScrollPartPath || undefined);
+    this.loadPage(this.lastSeenScrollPartPath || undefined, undefined, false, this.lastPassageKey);
     this.readerService.enableWakeLock(this.reader().nativeElement);
     this.readerService.getNextChapter(this.seriesId, this.volumeId, this.chapterId, this.readingListId).pipe(
       takeUntil(this.chapterChanged),
@@ -1383,7 +1392,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
           this.chapterHistory.push({
             chapterId: this.chapterId,
             pageNum: this.pageNum(),
-            bookScrollId: this.relativePassage()
+            bookScrollId: this.relativePassage(), epubPassageKey: this.lastPassageKey
           });
           this.jumpToChapter(entry.id);
         });
@@ -1605,7 +1614,8 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.pageChanged.next();
   }
 
-  loadPage(part?: string | undefined, scrollTop?: number | undefined, pageTurn = false) {
+  loadPage(part?: string, scrollTop?: number, pageTurn = false, key?: string | null) {
+    this.lastPassageKey = key;
     this.progress.cancelScroll();
     this.invalidatePage();
     const revision = this.pageRevision;
@@ -1887,7 +1897,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     if (part !== undefined && part !== '') {
       this.scroll(() => {
         const root = this.bookContentElemRef().nativeElement.firstElementChild;
-        const target = root && resolvePassage(root, part);
+        const target = root && restorePassage(root, part, this.lastPassageKey);
         this.scrollTo(this.readerService.scopeBookReaderXpath(part), 0, target);
       });
       return;
@@ -2223,7 +2233,10 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
 
 
   getFirstVisibleElementXPath() {
-    let resumeElement: string | null = null;
+    return this.firstVisiblePassage()?.path ?? null;
+  }
+
+  private firstVisiblePassage(): {element: Element, path: string} | null {
     const bookContentElement = this.bookContentElemRef()?.nativeElement;
     if (!bookContentElement) return null;
 
@@ -2232,7 +2245,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       const viewport = this.reader().nativeElement.getBoundingClientRect();
       const content = bookContentElement.getBoundingClientRect();
       const hit = passageAt(root, this.document, content.left + content.width / 2, viewport.top - TOP_OFFSET);
-      if (hit) return passagePath(root, hit);
+      if (hit) return {element: hit, path: passagePath(root, hit)};
     }
 
     const intersectingEntries = Array.from(bookContentElement.querySelectorAll('div,o,p,ul,li,a,img,h1,h2,h3,h4,h5,h6,span,figure'))
@@ -2261,14 +2274,11 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
 
     intersectingEntries.sort((a, b) => this.sortElementsForLayout(a, b));
 
-    if (intersectingEntries.length > 0) {
-      const element = this.findTopLevelElement(intersectingEntries[0], intersectingEntries[1], bookContentElement);
-      let path = this.readerService.getXPathTo(element);
-      if (path === '') return;
-
-      resumeElement = path;
-    }
-    return resumeElement;
+    if (!intersectingEntries.length) return null;
+    const element = this.findTopLevelElement(intersectingEntries[0], intersectingEntries[1], bookContentElement);
+    if (!element) return null;
+    const path = this.readerService.getXPathTo(element);
+    return path ? {element, path} : null;
   }
 
   /**

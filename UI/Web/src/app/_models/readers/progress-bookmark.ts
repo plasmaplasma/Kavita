@@ -3,4 +3,5 @@ export interface ProgressBookmark {
     lastModifiedUtc?: string;
     chapterId: number;
     bookScrollId?: string;
+    epubPassageKey?: string | null;
 }
