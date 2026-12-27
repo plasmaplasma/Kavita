@@ -1597,6 +1597,10 @@
         "finish": "Mark final chapter read"
     },
     "book-reader": {
+        "progress-conflict": "The chapter or its saved position changed elsewhere. Saving is paused for this chapter. Reopen it to load the current version.",
+        "progress-rejected": "The server rejected this reading position. Reopen the chapter before continuing.",
+        "progress-storage": "This tab cannot keep pending reading positions after a refresh.",
+        "progress-retrying": "Reading progress has not synced yet. Keep this tab open while it retries.",
         "series-index": "Browse series contents",
         "return-chapter": "Return to the previous reading location",
         "page-label": "Page",

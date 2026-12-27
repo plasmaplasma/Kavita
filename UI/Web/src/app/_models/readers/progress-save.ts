@@ -1,3 +1,7 @@
+export interface EpubProgressSave extends ProgressSave {
+  pages: number;
+}
+
 export interface ProgressSave {
   libraryId: number;
   seriesId: number;

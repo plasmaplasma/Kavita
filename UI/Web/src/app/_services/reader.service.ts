@@ -9,6 +9,7 @@ import {HourEstimateRange} from '../_models/series-detail/hour-estimate-range';
 import {MangaFormat} from '../_models/manga-format';
 import {BookmarkInfo} from '../_models/manga-reader/bookmark-info';
 import {PageBookmark} from '../_models/readers/page-bookmark';
+import {EpubProgressSave} from '../_models/readers/progress-save';
 import {ProgressBookmark} from '../_models/readers/progress-bookmark';
 import {FileDimension} from '../manga-reader/_models/file-dimension';
 import screenfull from 'screenfull';
@@ -243,6 +244,14 @@ export class ReaderService {
    */
   getBookmarkInfo(seriesId: number) {
     return this.httpClient.get<BookmarkInfo>(this.baseUrl + 'reader/bookmark-info?seriesId=' + seriesId);
+  }
+
+  saveEpubProgress(save: EpubProgressSave, lastModifiedUtc: string) {
+    const {libraryId, seriesId, volumeId, chapterId, page, bookScrollId} = save;
+    return this.httpClient.post<{accepted: boolean, lastModifiedUtc?: string}>(this.baseUrl + 'reader/epub-progress', {
+      position: {libraryId, seriesId, volumeId, chapterId, pageNum: page, bookScrollId, lastModifiedUtc},
+      pages: save.pages
+    });
   }
 
   getProgress(chapterId: number) {

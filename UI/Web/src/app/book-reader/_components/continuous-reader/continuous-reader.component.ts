@@ -11,7 +11,7 @@ import {MangaFormat} from '../../../_models/manga-format';
 import {ChapterIndexEntry, chapterState} from '../../../_models/series-detail/chapter-index';
 import {ProgressBookmark} from '../../../_models/readers/progress-bookmark';
 import {ReaderService} from '../../../_services/reader.service';
-import {ReaderProgressService} from '../../../_services/reader-progress.service';
+import {EpubProgressService} from '../../../_services/epub-progress.service';
 import {SeriesService} from '../../../_services/series.service';
 import {ChapterIndexComponent} from '../../../shared/chapter-index/chapter-index.component';
 import {BookService} from '../../_services/book.service';
@@ -45,7 +45,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
   private readonly books = inject(BookService);
   private readonly series = inject(SeriesService);
   private readonly reader = inject(ReaderService);
-  private readonly progress = inject(ReaderProgressService);
+  private readonly progress = inject(EpubProgressService);
   private readonly sanitizer = inject(DomSanitizer);
   private readonly cd = inject(ChangeDetectorRef);
   private readonly destroyRef = inject(DestroyRef);
@@ -101,6 +101,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
     this.failed.set(false);
     this.navigation = this.series.getChapterIndex(this.seriesId()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: entries => {
+        if (!this.incognito()) this.progress.observe(entries);
         this.sequence = new EpubSequence(entries);
         this.entries.set(entries);
         this.navigate(target, false);
@@ -332,6 +333,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
     const entry = section.entry;
     const page = complete ? entry.pages : section.page;
     this.progress.save({
+      pages: entry.pages,
       libraryId: this.libraryId(), seriesId: this.seriesId(), volumeId: entry.volumeId,
       chapterId: entry.id, page, bookScrollId: location.bookScrollId
     });
@@ -367,7 +369,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
     this.navigation = ref.closed.pipe(
       switchMap((entry: ChapterIndexEntry) => {
         this.busy.set(true);
-        return this.reader.getProgress(entry.id);
+        return this.progress.load(entry.id, this.incognito());
       }),
       takeUntilDestroyed(this.destroyRef)
     ).subscribe({

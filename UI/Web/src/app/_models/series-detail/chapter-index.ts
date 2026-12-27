@@ -10,6 +10,7 @@ export interface ChapterIndexEntry {
   pagesRead: number;
   hasBookPosition: boolean;
   fileMissing: boolean;
+  lastModifiedUtc?: string | null;
 }
 
 export type ChapterState = 'unread' | 'reading' | 'read' | 'unavailable';

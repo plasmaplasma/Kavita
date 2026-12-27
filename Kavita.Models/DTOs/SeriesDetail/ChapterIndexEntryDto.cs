@@ -12,4 +12,5 @@ public sealed record ChapterIndexEntryDto(
     int Pages,
     int PagesRead,
     bool HasBookPosition,
-    bool FileMissing);
+    bool FileMissing,
+    System.DateTime? LastModifiedUtc);

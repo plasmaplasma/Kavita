@@ -1,6 +1,7 @@
 import {ChapterIndexEntry} from '../../../_models/series-detail/chapter-index';
 import {ChapterIndexComponent} from '../../../shared/chapter-index/chapter-index.component';
 import {ContinuousReaderComponent} from '../continuous-reader/continuous-reader.component';
+import {resolvePassage} from '../../epub-passage';
 import {EpubProgress} from './epub-progress';
 import {
   AfterViewChecked,
@@ -65,7 +66,7 @@ import {BreakpointService} from "../../../_services/breakpoint.service";
 import {KavitaTitleStrategy} from "../../../_services/kavita-title.strategy";
 import {EntityTitleService} from "../../../_services/entity-title.service";
 import {CHAPTER_ID_DOESNT_EXIST, CHAPTER_ID_NOT_FETCHED, ReaderService} from "../../../_services/reader.service";
-import {ReaderProgressService} from '../../../_services/reader-progress.service';
+import {EpubProgressService} from '../../../_services/epub-progress.service';
 import {NavService} from "../../../_services/nav.service";
 import {Chapter} from "../../../_models/chapter";
 import {SeriesService} from "../../../_services/series.service";
@@ -148,7 +149,7 @@ const KEYBIND_TARGETS = [
   imports: [ContinuousReaderComponent, ChapterIndexComponent, NgTemplateOutlet, NgStyle, NgClass, NgbTooltip,
     BookLineOverlayComponent, TranslocoDirective, ColumnLayoutClassPipe,
     WritingStyleClassPipe, ReadTimeLeftPipe, PercentPipe, NgxSliderModule],
-  providers: [EpubReaderSettingsService, LayoutMeasurementService, ReaderProgressService, ReadingProfileSessionService],
+  providers: [EpubReaderSettingsService, LayoutMeasurementService, ReadingProfileSessionService],
 })
 export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, AfterViewChecked {
 
@@ -163,7 +164,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   private readonly stream = viewChild(ContinuousReaderComponent);
   protected readonly standardLayout = BookPageLayoutMode.Default;
   private readonly chapterHistory: ProgressBookmark[] = [];
-  private readonly readerProgressService = inject(ReaderProgressService);
+  private readonly readerProgressService = inject(EpubProgressService);
   private readonly progress = new EpubProgress();
   private saveAfterPageTurn = false;
   private readonly profileSession = inject(ReadingProfileSessionService);
@@ -836,6 +837,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       }
     });
 
+    fromEvent(window, 'pagehide').pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.flushScroll());
     fromEvent(this.document, 'visibilitychange').pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       if (this.document.hidden) this.flushScroll();
     });
@@ -990,6 +992,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     if (page === null || (page === 0 && !this.lastSeenScrollPartPath)) return;
 
     this.readerProgressService.save({
+      pages: this.maxPages(),
       libraryId: this.libraryId,
       seriesId: this.seriesId,
       volumeId: this.volumeId,
@@ -1155,7 +1158,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
 
       forkJoin({
         chapter: this.seriesService.getChapter(this.chapterId),
-        progress: this.readerService.getProgress(this.chapterId),
+        progress: this.readerProgressService.load(this.chapterId, this.incognitoMode()),
         chapters: this.bookService.getBookChapters(this.chapterId),
       }).pipe(takeUntil(this.chapterChanged), takeUntilDestroyed(this.destroyRef)).subscribe({
         next: ({chapter, progress, chapters}) => {
@@ -1348,6 +1351,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       next: entries => {
         this.indexLoading.set(false);
         if (this.seriesId !== seriesId || this.chapterId !== chapterId || this.isLoading()) return;
+        if (!this.incognitoMode()) this.readerProgressService.observe(entries);
         this.indexEntries.set(entries);
         const modal = this.modalService.open(template, {size: 'lg', scrollable: true, ariaLabelledBy: 'chapter-index-title'});
         modal.closed.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((entry: ChapterIndexEntry) => {
@@ -1856,7 +1860,11 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
 
   private scrollWithinPage(part?: string | undefined, scrollTop?: number) {
     if (part !== undefined && part !== '') {
-      this.scroll(() => this.scrollTo(this.readerService.scopeBookReaderXpath(part)));
+      this.scroll(() => {
+        const root = this.bookContentElemRef().nativeElement.firstElementChild;
+        const target = root && resolvePassage(root, part);
+        this.scrollTo(this.readerService.scopeBookReaderXpath(part), 0, target);
+      });
       return;
     }
 
@@ -2508,8 +2516,8 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.cdRef.markForCheck();
   }
 
-  scrollTo(partSelector: string, timeout: number = 0) {
-    const element = this.getElementFromXPath(partSelector) as HTMLElement;
+  scrollTo(partSelector: string, timeout: number = 0, target?: Element | null) {
+    const element = (target ?? this.getElementFromXPath(partSelector)) as HTMLElement | null;
 
     if (element === null) {
       if (!environment.production) {
@@ -2570,9 +2578,11 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
    */
    turnOffIncognito() {
     this.incognitoMode.set(false);
+    this.readerProgressService.load(this.chapterId, false).pipe(
+      takeUntil(this.chapterChanged), takeUntilDestroyed(this.destroyRef)
+    ).subscribe(() => this.saveProgress());
     this.replaceReaderUrl();
     this.toastr.info(translate('toasts.incognito-off'));
-    this.saveProgress();
   }
 
   toggleFullscreen() {

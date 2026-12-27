@@ -1,11 +1,13 @@
 ﻿using System;
 using System.Data;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using AutoMapper;
 using Kavita.API.Database;
 using Kavita.API.Repositories;
 using Kavita.Database.Repositories;
+using Kavita.Models.DTOs.Progress;
 using Kavita.Models.Entities.User;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -104,6 +106,22 @@ public class UnitOfWork : IUnitOfWork
         var result = await _context.SaveChangesAsync(ct) > 0;
         await tx.CommitAsync(ct);
         return result;
+    }
+
+    public async Task<bool> CommitProgressAsync(int userId, int chapterId, int pages, DateTime expected, CancellationToken ct)
+    {
+        await using var tx = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var current = await _context.AppUserProgresses
+            .Where(p => p.AppUserId == userId && p.ChapterId == chapterId)
+            .Select(p => p.LastModifiedUtc)
+            .FirstOrDefaultAsync(ct);
+        if (current != expected || !await _context.Chapter.AnyAsync(c =>
+                c.Id == chapterId && c.Pages == pages && !c.EpubFileMissing, ct))
+            throw new ProgressConflictException();
+
+        var saved = await _context.SaveChangesAsync(ct) > 0;
+        await tx.CommitAsync(ct);
+        return saved;
     }
 
     /// <summary>
