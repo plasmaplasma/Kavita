@@ -9,5 +9,7 @@ public enum BookPageLayoutMode
     [Description("1 Column")]
     Column1 = 1,
     [Description("2 Column")]
-    Column2 = 2
+    Column2 = 2,
+    [Description("Infinite scrolling")]
+    Continuous = 3
 }

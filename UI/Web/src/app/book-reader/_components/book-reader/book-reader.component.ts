@@ -1,5 +1,6 @@
 import {ChapterIndexEntry} from '../../../_models/series-detail/chapter-index';
 import {ChapterIndexComponent} from '../../../shared/chapter-index/chapter-index.component';
+import {ContinuousReaderComponent} from '../continuous-reader/continuous-reader.component';
 import {EpubProgress} from './epub-progress';
 import {
   AfterViewChecked,
@@ -22,6 +23,7 @@ import {
   SecurityContext,
   signal,
   Signal,
+  untracked,
   viewChild,
   TemplateRef,
   ViewContainerRef
@@ -143,7 +145,7 @@ const KEYBIND_TARGETS = [
   templateUrl: './book-reader.component.html',
   styleUrls: ['./book-reader.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ChapterIndexComponent, NgTemplateOutlet, NgStyle, NgClass, NgbTooltip,
+  imports: [ContinuousReaderComponent, ChapterIndexComponent, NgTemplateOutlet, NgStyle, NgClass, NgbTooltip,
     BookLineOverlayComponent, TranslocoDirective, ColumnLayoutClassPipe,
     WritingStyleClassPipe, ReadTimeLeftPipe, PercentPipe, NgxSliderModule],
   providers: [EpubReaderSettingsService, LayoutMeasurementService, ReaderProgressService, ReadingProfileSessionService],
@@ -157,6 +159,9 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   private readonly modalService = inject(NgbModal);
   protected readonly indexEntries = signal<ChapterIndexEntry[] | null>(null);
   protected readonly indexLoading = signal(false);
+  protected readonly streamStart = signal<ProgressBookmark | null>(null);
+  private readonly stream = viewChild(ContinuousReaderComponent);
+  protected readonly standardLayout = BookPageLayoutMode.Default;
   private readonly chapterHistory: ProgressBookmark[] = [];
   private readonly readerProgressService = inject(ReaderProgressService);
   private readonly progress = new EpubProgress();
@@ -597,6 +602,30 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   });
 
   constructor() {
+    effect(() => {
+      const enabled = this.readerSettingsService.continuous();
+      const ready = !this.isLoading() && !!this.page();
+      const drawerOpen = this.epubMenuService.isDrawerOpen();
+      untracked(() => {
+        if (drawerOpen || this.readingListMode) return;
+        if (enabled && ready && !this.streamStart()) {
+          this.flushScroll();
+          this.streamStart.set({
+            chapterId: this.chapterId,
+            pageNum: this.pageNum(),
+            bookScrollId: this.readerService.descopeBookReaderXpath(this.lastSeenScrollPartPath)
+          });
+        } else if (!enabled && this.streamStart()) {
+          const stream = this.stream();
+          stream?.flush();
+          const restore = stream?.snapshot() ?? this.streamStart()!;
+          this.streamStart.set(null);
+          this.isLoading.set(true);
+          this.jumpToChapter(restore.chapterId, restore);
+        }
+      });
+    });
+
     this.navService.hideNavBar();
     this.navService.hideSideNav();
     this.themeService.clearThemes();
@@ -664,7 +693,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       const annotationEvent = this.annotationService.events();
       const pageNum = this.pageNum();
 
-      if (annotationEvent == null || annotationEvent.pageNumber !== pageNum) return;
+      if (this.streamStart() || annotationEvent == null || annotationEvent.pageNumber !== pageNum) return;
       if (this.firstLoad) return;
 
       if (annotationEvent.type === 'edit') return; // Let signalR propagate state (or component can)
@@ -714,6 +743,10 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.keyBindService.registerListener(
       this.destroyRef,
       async (e) => {
+        if (this.streamStart()) {
+          e.triggered = false;
+          return;
+        }
         if (this.modalService.hasOpenModals()) return;
         const activeElement = this.document.activeElement as HTMLElement;
         const isInputFocused = activeElement.tagName === 'INPUT'
@@ -772,7 +805,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.keyBindService.registerListener(
       this.destroyRef,
       () => {
-        if (!this.modalService.hasOpenModals()) this.toggleDrawer();
+        if (!this.streamStart() && !this.modalService.hasOpenModals()) this.toggleDrawer();
       },
       [KeyBindTarget.NavigateToSettings]
     );
@@ -899,6 +932,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
    * Updates the TOC current page anchor, last scene path and saves progress
    */
   handleScrollEvent(bypassSave = false, forward = false) {
+    if (this.streamStart()) return;
     // If a scroll is pending (e.g. initial load), do not update/save progress based on the intermediate scroll position
     // (e.g. top of page). Delay the progress event until the pending scroll finished.
     if (this.hasDelayedScroll) {
@@ -945,13 +979,13 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   }
 
   private flushScroll() {
-    if (this.isLoading() || this.hasDelayedScroll) return;
+    if (this.streamStart() || this.isLoading() || this.hasDelayedScroll) return;
     const direction = this.progress.consumeScroll(this.readingOffset());
     this.handleScrollEvent(direction === null, direction === 'forward');
   }
 
   private saveProgress(atEnd = false) {
-    if (this.incognitoMode() || this.isLoading()) return;
+    if (this.streamStart() || this.incognitoMode() || this.isLoading()) return;
     const page = this.progress.record(this.pageNum(), this.maxPages(), atEnd);
     if (page === null || (page === 0 && !this.lastSeenScrollPartPath)) return;
 
@@ -2456,12 +2490,16 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     }, { injector: injector });
   }
 
-  toggleDrawer() {
+  protected closeStream(id: number) {
+    this.readerService.closeReader(this.libraryId, this.seriesId, id, false);
+  }
+
+  toggleDrawer(id = this.chapterId) {
     const drawerIsOpen = this.epubMenuService.isDrawerOpen();
     if (drawerIsOpen) {
       this.epubMenuService.closeAll();
     } else {
-      this.epubMenuService.openSettingsDrawer(this.chapterId, this.seriesId, this.libraryId, this.profileSession.profile() ?? this.openingReadingProfile!, this.readerSettingsService);
+      this.epubMenuService.openSettingsDrawer(id, this.seriesId, this.libraryId, this.profileSession.profile() ?? this.openingReadingProfile!, this.readerSettingsService);
     }
 
     if (this.immersiveMode()) { // NOTE: Shouldn't this check if drawer is open?
