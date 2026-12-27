@@ -94,12 +94,11 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
         var series = await unitOfWork.SeriesRepository.GetSeriesByIdAsync(seriesId, ct: ct);
         if (series == null) throw new KavitaException("series-doesnt-exist");
 
-        var progresses = await unitOfWork.AppUserProgressRepository
-            .GetProgressesForChapters(user.Id, series.Id, chapters.Select(c => c.Id), ct);
+        var progresses = await GetChapterProgress(user.Id, series.Id, chapters, ct);
 
         foreach (var chapter in chapters)
         {
-            var userProgress = GetUserProgressForChapter(progresses, chapter);
+            var userProgress = progresses.GetValueOrDefault(chapter.Id);
 
             if (userProgress == null)
             {
@@ -146,13 +145,12 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
     public async Task MarkChaptersAsUnread(AppUser user, int seriesId, IList<Chapter> chapters,
         CancellationToken ct = default)
     {
-        var progresses = await unitOfWork.AppUserProgressRepository
-            .GetProgressesForChapters(user.Id, seriesId, chapters.Select(c => c.Id), ct);
+        var progresses = await GetChapterProgress(user.Id, seriesId, chapters, ct);
 
         var seenVolume = new Dictionary<int, bool>();
         foreach (var chapter in chapters)
         {
-            var userProgress = GetUserProgressForChapter(progresses, chapter);
+            var userProgress = progresses.GetValueOrDefault(chapter.Id);
 
             if (userProgress == null) continue;
 
@@ -176,23 +174,26 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
         unitOfWork.UserRepository.Update(user);
     }
 
-    private AppUserProgress? GetUserProgressForChapter(List<AppUserProgress> progresses, Chapter chapter)
+    private async Task<Dictionary<int, AppUserProgress>> GetChapterProgress(int userId, int seriesId,
+        IEnumerable<Chapter> chapters, CancellationToken ct)
     {
-        var chapterProgresses = progresses.Where(x => x.ChapterId == chapter.Id).ToList();
-        if (chapterProgresses.Count > 1)
+        var repository = unitOfWork.AppUserProgressRepository;
+        var rows = await repository.GetProgressesForChapters(userId, seriesId, chapters.Select(c => c.Id).Distinct(), ct);
+        var result = new Dictionary<int, AppUserProgress>();
+        foreach (var group in rows.GroupBy(p => p.ChapterId))
         {
-            logger.LogInformation("Trying to save progress and multiple progress entries exist for chapter {ChapterId}, deleting and rewriting with highest progress rate",
-                chapter.Id);
-
-            var highestProgress = progresses.Max(x => x.PagesRead);
-            var firstProgress = progresses.OrderBy(p => p.LastModifiedUtc).First();
-            firstProgress.PagesRead = highestProgress;
-
-            unitOfWork.AppUserProgressRepository.RemoveRange(chapterProgresses.Where(x => x.Id != firstProgress.Id));
-            chapterProgresses = [firstProgress];
+            var retained = group.OrderByDescending(p => p.PagesRead)
+                .ThenByDescending(p => p.LastModifiedUtc)
+                .ThenBy(p => p.Id)
+                .First();
+            result.Add(group.Key, retained);
+            if (group.Count() > 1)
+            {
+                repository.RemoveRange(group.Where(p => p.Id != retained.Id));
+            }
         }
 
-        return chapterProgresses.FirstOrDefault();
+        return result;
     }
 
     /// <summary>

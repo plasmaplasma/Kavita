@@ -337,6 +337,39 @@ public class ReaderServiceTests(ITestOutputHelper testOutputHelper) : AbstractDb
     #region MarkChapterAsUnread
 
     [Fact]
+    public async Task MarkChaptersAsUnread_DuplicatesRetainOneRowPerChapterAndClearLocators()
+    {
+        var unitOfWork = Substitute.For<IUnitOfWork>();
+        var repository = Substitute.For<IAppUserProgressRepository>();
+        unitOfWork.AppUserProgressRepository.Returns(repository);
+        var reader = Setup(unitOfWork);
+        var user = new AppUser { Id = 1, UserName = "reader" };
+        var first = new ChapterBuilder("1").WithPages(10).Build();
+        var second = new ChapterBuilder("2").WithPages(5).Build();
+        first.Id = 1;
+        second.Id = 2;
+        var rows = new List<AppUserProgress>
+        {
+            new() { Id = 1, ChapterId = 1, PagesRead = 9, BookScrollId = "//p[4]" },
+            new() { Id = 2, ChapterId = 2, PagesRead = 1 },
+            new() { Id = 3, ChapterId = 2, PagesRead = 4, BookScrollId = "//p[2]", KoboSpan = "span" }
+        };
+        repository.GetProgressesForChapters(1, 1, Arg.Any<IEnumerable<int>>(), Arg.Any<CancellationToken>())
+            .Returns(rows);
+
+        await reader.MarkChaptersAsUnread(user, 1, [first, second]);
+
+        repository.Received(1).RemoveRange(Arg.Is<IEnumerable<AppUserProgress>>(removed =>
+            removed.Single().Id == 2));
+        Assert.All(new[] { rows[0], rows[2] }, row =>
+        {
+            Assert.Equal(0, row.PagesRead);
+            Assert.Null(row.BookScrollId);
+            Assert.Null(row.KoboSpan);
+        });
+    }
+
+    [Fact]
     public async Task MarkChapterAsUnreadTest()
     {
         var (unitOfWork, context, _) = await CreateDatabase();
