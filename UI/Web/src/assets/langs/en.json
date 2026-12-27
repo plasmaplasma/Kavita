@@ -1615,6 +1615,7 @@
         "finish": "Mark final chapter read"
     },
     "book-reader": {
+        "progress-wait": "Your latest position is still syncing. Try opening the reader again once it finishes.",
         "progress-conflict": "The chapter or its saved position changed elsewhere. Saving is paused for this chapter. Reopen it to load the current version.",
         "progress-rejected": "The server rejected this reading position. Reopen the chapter before continuing.",
         "progress-storage": "This tab cannot keep pending reading positions after a refresh.",

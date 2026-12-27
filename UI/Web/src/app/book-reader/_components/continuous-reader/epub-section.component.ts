@@ -1,4 +1,4 @@
-import {passagePath, resolvePassage} from '../../epub-passage';
+import {passageAt, passageBlocks, passagePath, resolvePassage} from '../../epub-passage';
 import {
   AfterViewInit, DestroyRef, ViewContainerRef, ChangeDetectionStrategy, Component, ElementRef, ViewEncapsulation, effect, inject, input, output, viewChild
 } from '@angular/core';
@@ -115,14 +115,9 @@ export class EpubSectionComponent implements AfterViewInit {
   passage(y: number): Element {
     const rect = this.body().nativeElement.getBoundingClientRect();
     const x = rect.left + rect.width / 2;
-    for (const offset of [0, 12, 28, -12]) {
-      const hit = this.host.shadowRoot!.elementFromPoint(x, y + offset);
-      if (!hit || !this.root.contains(hit)) continue;
-      const block = hit.closest('p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,figure,img,td');
-      if (block) return block;
-      if (hit !== this.root && hit.children.length === 0) return hit;
-    }
-    const blocks = this.blocks ??= this.root.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,figure,img,td');
+    const hit = passageAt(this.root, this.host.shadowRoot!, x, y);
+    if (hit) return hit;
+    const blocks = this.blocks ??= this.root.querySelectorAll(passageBlocks);
     let low = 0;
     let high = blocks.length;
     while (low < high) {

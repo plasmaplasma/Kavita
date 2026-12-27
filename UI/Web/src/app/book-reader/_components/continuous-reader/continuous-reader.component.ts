@@ -139,6 +139,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
     const request = this.fetch(previous, updated => {
       this.refreshes.delete(previous.key);
       if (!this.sections().includes(previous)) return;
+      if (this.port.scrollTop !== this.lastTop) this.onScroll();
       const active = this.active() === previous;
       const offset = this.anchor?.offset ?? 0;
       if (active) this.anchor = undefined;
@@ -163,6 +164,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
 
   ngAfterViewInit() {
     this.port.focus({preventScroll: true});
+    this.reader.enableWakeLock(this.port);
     this.resize.observe(this.port);
     this.loadIndex();
   }
@@ -296,6 +298,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
 
     const request = this.fetch(next, section => {
       this.pending.delete(direction);
+      if (this.port.scrollTop !== this.lastTop) this.onScroll();
       const current = this.sections();
       if ((direction === 1 ? current.at(-1) : current[0]) !== edgeSection) {
         this.schedule();
@@ -368,6 +371,14 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
     this.location = {chapterId: section.entry.id, pageNum: section.page, bookScrollId: view.path(element)};
   }
 
+  protected toggleDividers() {
+    this.flush();
+    this.dividers.update(value => !value);
+    this.cd.detectChanges();
+    this.restoreAnchor();
+    this.schedule();
+  }
+
   protected intent() {
     this.intentUntil = performance.now() + 1200;
   }
@@ -388,7 +399,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
           view.section().index === before.index + 1) {
         this.save(true);
       } else {
-        this.flush();
+        this.commitDirty();
       }
     }
     const passage = view.passage(line);
@@ -425,6 +436,11 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
   @HostListener('window:pagehide')
   @HostListener('document:visibilitychange')
   flush() {
+    if (!this.destroyRef.destroyed && this.active() && this.port.scrollTop !== this.lastTop) this.onScroll();
+    this.commitDirty();
+  }
+
+  private commitDirty() {
     clearTimeout(this.timer);
     if (this.dirty) this.save(false);
   }
@@ -503,7 +519,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy() {
-    this.flush();
+    this.commitDirty();
     cancelAnimationFrame(this.frame);
     this.resize.disconnect();
     this.cancelRequests();

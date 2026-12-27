@@ -1,7 +1,7 @@
 import {ChapterIndexEntry} from '../../../_models/series-detail/chapter-index';
 import {ChapterIndexComponent} from '../../../shared/chapter-index/chapter-index.component';
 import {ContinuousReaderComponent} from '../continuous-reader/continuous-reader.component';
-import {resolvePassage} from '../../epub-passage';
+import {passageAt, passagePath, resolvePassage} from '../../epub-passage';
 import {EpubProgress} from './epub-progress';
 import {
   AfterViewChecked,
@@ -611,12 +611,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
         if (drawerOpen) return;
         if (enabled && ready && !this.streamStart()) {
           this.flushScroll();
-          this.pageChanged.next();
-          this.streamStart.set({
-            chapterId: this.chapterId,
-            pageNum: this.pageNum(),
-            bookScrollId: this.readerService.descopeBookReaderXpath(this.lastSeenScrollPartPath)
-          });
+          this.startContinuous(this.relativePassage());
         } else if (!enabled && this.streamStart()) {
           const stream = this.stream();
           stream?.flush();
@@ -834,7 +829,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       fromEvent<KeyboardEvent>(viewport, 'keydown').pipe(
         filter(event => ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key))),
     ).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
-      if (!this.isLoading() && !this.hasDelayedScroll && this.layoutMode() === BookPageLayoutMode.Default) {
+      if (!this.streamStart() && !this.isLoading() && !this.hasDelayedScroll && this.layoutMode() === BookPageLayoutMode.Default) {
         this.progress.beginScroll(this.readingOffset());
       }
     });
@@ -964,7 +959,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     // Find the element that is on screen to bookmark against
     const xpath: string | null | undefined = this.getFirstVisibleElementXPath();
     if (xpath !== null && xpath !== undefined) {
-      this.lastSeenScrollPartPath = xpath; // Keep this scoped so we can appropriately handle before saving
+      this.lastSeenScrollPartPath = xpath;
     }
 
     if (!bypassSave && (xpath || forward)) {
@@ -1000,14 +995,15 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       volumeId: this.volumeId,
       chapterId: this.chapterId,
       page,
-      bookScrollId: this.readerService.descopeBookReaderXpath(this.lastSeenScrollPartPath),
+      bookScrollId: this.relativePassage(),
     });
   }
 
   ngOnDestroy(): void {
+    if (this.page()) this.flushScroll();
+    this.invalidatePage();
     this.clearTimeout(this.clickToPaginateVisualOverlayTimeout);
     this.clearTimeout(this.clickToPaginateVisualOverlayTimeout2);
-    this.clearTimeout(this.delayedScrollEventTimeout);
 
     this.readerService.disableWakeLock();
 
@@ -1115,9 +1111,6 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     this.bookInfo.set(null);
     this.cdRef.markForCheck();
 
-    this.loadImageBookmarks();
-
-
     this.bookService.getBookInfo(this.chapterId, true).pipe(
       takeUntil(this.chapterChanged),
       catchError(() => {
@@ -1197,6 +1190,49 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       if (!firstLoad) this.lastSeenScrollPartPath = '';
     }
 
+    if (this.annotationToLoad() <= 0) {
+      this.openInitialPage();
+      return;
+    }
+
+    this.annotationService.getAnnotation(this.annotationToLoad()).pipe(
+      takeUntil(this.chapterChanged),
+      takeUntilDestroyed(this.destroyRef),
+      catchError(() => of(null))
+    ).subscribe(annotation => {
+      this.annotationToLoad.set(-1);
+      if (annotation && annotation.chapterId === chapter.id &&
+          annotation.pageNumber >= 0 && annotation.pageNumber < chapter.pages) {
+        this.setPageNum(annotation.pageNumber);
+        this.lastSeenScrollPartPath = annotation.xPath ?? '';
+      }
+      this.openInitialPage();
+    });
+  }
+
+  private relativePassage() {
+    const path = this.lastSeenScrollPartPath;
+    return path.includes('/app-book-reader[') ? this.readerService.descopeBookReaderXpath(path) : path;
+  }
+
+  private startContinuous(bookScrollId: string) {
+    this.invalidatePage();
+    this.progress.cancelScroll();
+    this.streamStart.set({chapterId: this.chapterId, pageNum: this.pageNum(), bookScrollId});
+    this.readingContainer().clear();
+    this.page.set(undefined);
+    this.isLoading.set(false);
+  }
+
+  private openInitialPage() {
+    if (this.readerSettingsService.continuous()) {
+      this.startContinuous(this.relativePassage());
+      return;
+    }
+
+    this.loadImageBookmarks();
+    this.loadPage(this.lastSeenScrollPartPath || undefined);
+    this.readerService.enableWakeLock(this.reader().nativeElement);
     this.readerService.getNextChapter(this.seriesId, this.volumeId, this.chapterId, this.readingListId).pipe(
       takeUntil(this.chapterChanged),
       takeUntilDestroyed(this.destroyRef)
@@ -1219,23 +1255,10 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
         return;
       }
     });
-
-    // If there is an annotation to load, prioritize it
-    if (this.annotationToLoad() > 0) {
-      this.annotationService.getAnnotation(this.annotationToLoad()).pipe(takeUntil(this.chapterChanged), takeUntilDestroyed(this.destroyRef)).subscribe((data) => {
-        this.annotationToLoad.set(-1);
-        this.setPageNum(data.pageNumber);
-        this.loadPage(data.xPath || undefined);
-        this.readerService.enableWakeLock(this.reader().nativeElement);
-      });
-    } else {
-      // Check if user progress has part, if so load it so we scroll to it
-      this.loadPage(this.lastSeenScrollPartPath || undefined);
-      this.readerService.enableWakeLock(this.reader().nativeElement);
-    }
   }
 
   onResize(){
+    if (this.streamStart()) return;
     this.progress.cancelScroll();
     // Update the window Height
     this.updateWidthAndHeightCalcs();
@@ -1361,7 +1384,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
           this.chapterHistory.push({
             chapterId: this.chapterId,
             pageNum: this.pageNum(),
-            bookScrollId: this.readerService.descopeBookReaderXpath(this.lastSeenScrollPartPath)
+            bookScrollId: this.relativePassage()
           });
           this.jumpToChapter(entry.id);
         });
@@ -1520,7 +1543,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
         if (!targetElem.attributes.hasOwnProperty('kavita-page')) { return; }
         const page = parseInt(targetElem.attributes['kavita-page'].value, 10);
         if (this.adhocPageHistory.peek()?.page !== this.pageNum()) {
-          this.adhocPageHistory.push({page: this.pageNum(), scrollPart: this.readerService.scopeBookReaderXpath(this.lastSeenScrollPartPath)});
+          this.adhocPageHistory.push({page: this.pageNum(), scrollPart: this.readerService.scopeBookReaderXpath(this.relativePassage())});
         }
 
         const partValue = targetElem.attributes.hasOwnProperty('kavita-part') ? targetElem.attributes['kavita-part'].value : undefined;
@@ -2205,7 +2228,13 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     const bookContentElement = this.bookContentElemRef()?.nativeElement;
     if (!bookContentElement) return null;
 
-    //const container = this.getViewportBoundingRect();
+    const root = bookContentElement.firstElementChild;
+    if (root && this.layoutMode() === BookPageLayoutMode.Default && this.writingStyle() === WritingStyle.Horizontal) {
+      const viewport = this.reader().nativeElement.getBoundingClientRect();
+      const content = bookContentElement.getBoundingClientRect();
+      const hit = passageAt(root, this.document, content.left + content.width / 2, viewport.top - TOP_OFFSET);
+      if (hit) return passagePath(root, hit);
+    }
 
     const intersectingEntries = Array.from(bookContentElement.querySelectorAll('div,o,p,ul,li,a,img,h1,h2,h3,h4,h5,h6,span,figure'))
       .filter(element => !element.classList.contains('no-observe'))
@@ -2308,12 +2337,12 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     const bRect = b.getBoundingClientRect();
 
     switch (this.layoutMode()) {
-      case BookPageLayoutMode.Default:
-        return this.sortElements(a, b);
       case BookPageLayoutMode.Column1:
         return this.sortForSingleColumnLayout(a, b, aRect, bRect);
       case BookPageLayoutMode.Column2:
         return this.sortForTwoColumnLayout(a, b, aRect, bRect);
+      default:
+        return this.sortElements(a, b);
     }
   }
 
@@ -2560,13 +2589,20 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
         afterFrame(() => this.scrollService.scrollToX(scrollLeft, this.reader().nativeElement, 'smooth'));
         break;
       case WritingStyle.Horizontal:
-        const fromTopOffset = element.getBoundingClientRect().top + window.scrollY + TOP_OFFSET;
-        // We need to use a delay as webkit browsers (aka Apple devices) don't always have the document rendered by this point
-        afterFrame(() => this.scrollService.scrollTo(fromTopOffset, this.reader().nativeElement));
+        const revision = this.scrollRevision;
+        afterFrame(() => {
+          if (this.destroyRef.destroyed || revision !== this.scrollRevision || !element.isConnected || this.streamStart()) return;
+          const viewport: HTMLElement = this.reader().nativeElement;
+          const offset = element.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+          this.scrollService.scrollTo(viewport.scrollTop + offset + TOP_OFFSET, viewport, this.hasDelayedScroll ? 'auto' : 'smooth');
+        });
     }
   }
 
   getElementFromXPath(partSelector: string) {
+    const root = this.bookContentElemRef().nativeElement.firstElementChild;
+    const target = root && resolvePassage(root, partSelector);
+    if (target) return target;
     if (partSelector.startsWith('#')) {
       partSelector = partSelector.substring(1, partSelector.length);
     }
@@ -2576,7 +2612,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       // Part selector is a XPATH
       element = this.readerService.getElementFromXPath(partSelector);
     } else {
-      element = this.document.querySelector('*[id="' + partSelector + '"]');
+      element = this.document.getElementById(partSelector);
     }
 
     return element ?? null;
@@ -2601,7 +2637,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
   applyWritingStyle() {
     setTimeout(() => this.updateImageSizes());
     if (this.layoutMode() !== BookPageLayoutMode.Default) {
-      const lastSelector = this.readerService.scopeBookReaderXpath(this.lastSeenScrollPartPath);
+      const lastSelector = this.readerService.scopeBookReaderXpath(this.relativePassage());
       setTimeout(() => {
         this.scrollTo(lastSelector);
       });
@@ -2843,7 +2879,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       }
 
       if (annotation.xPath != null) {
-        this.adhocPageHistory.push({page: currentPageNum, scrollPart: this.readerService.scopeBookReaderXpath(this.lastSeenScrollPartPath)});
+        this.adhocPageHistory.push({page: currentPageNum, scrollPart: this.readerService.scopeBookReaderXpath(this.relativePassage())});
         this.loadPage(annotation.xPath);
       }
     });
