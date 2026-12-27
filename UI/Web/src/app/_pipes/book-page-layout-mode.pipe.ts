@@ -13,6 +13,7 @@ export class BookPageLayoutModePipe implements PipeTransform {
     switch (v) {
       case BookPageLayoutMode.Column1: return translate('preferences.1-column');
       case BookPageLayoutMode.Column2: return translate('preferences.2-column');
+      case BookPageLayoutMode.Continuous: return translate('preferences.infinite-scroll');
       case BookPageLayoutMode.Default: return translate('preferences.scroll');
     }
   }

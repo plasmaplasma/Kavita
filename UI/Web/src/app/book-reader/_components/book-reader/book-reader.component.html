@@ -1,6 +1,7 @@
 @let isLeftToRight = readingDirection() === ReadingDirection.LeftToRight;
 
 <div class="container-flex {{darkMode() ? 'dark-mode' : ''}} reader-container {{layoutMode() | columnLayoutClass}} {{writingStyle() | writingStyleClass}}"
+     [attr.inert]="streamStart() ? '' : null" [style.visibility]="streamStart() ? 'hidden' : null"
      tabindex="0" #reader>
   <ng-container *transloco="let t; prefix: 'book-reader'">
     <div class="fixed-top" #stickyTop>
@@ -200,6 +201,12 @@
     </ng-template>
   </ng-container>
 </div>
+
+@if (streamStart(); as location) {
+  <app-continuous-reader [style.background-color]="readerSettingsService.activeTheme()?.colorHash" [start]="location" [libraryId]="libraryId" [seriesId]="seriesId"
+                         [incognito]="incognitoMode()" (closed)="closeStream($event)"
+                         (settings)="toggleDrawer($event)" (standard)="readerSettingsService.updateLayoutMode(standardLayout)" />
+}
 
 <ng-template #indexDialog let-modal>
   <ng-container *transloco="let t; prefix: 'chapter-index'">

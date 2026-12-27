@@ -1,0 +1,421 @@
+import {
+  AfterViewInit, ChangeDetectionStrategy, ChangeDetectorRef, Component, DestroyRef, ElementRef,
+  HostListener, OnDestroy, TemplateRef, computed, inject, input, output, signal, viewChild, viewChildren
+} from '@angular/core';
+import {DomSanitizer} from '@angular/platform-browser';
+import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
+import {NgbModal} from '@ng-bootstrap/ng-bootstrap';
+import {TranslocoDirective} from '@jsverse/transloco';
+import {Subscription, switchMap} from 'rxjs';
+import {MangaFormat} from '../../../_models/manga-format';
+import {ChapterIndexEntry, chapterState} from '../../../_models/series-detail/chapter-index';
+import {ProgressBookmark} from '../../../_models/readers/progress-bookmark';
+import {ReaderService} from '../../../_services/reader.service';
+import {ReaderProgressService} from '../../../_services/reader-progress.service';
+import {SeriesService} from '../../../_services/series.service';
+import {ChapterIndexComponent} from '../../../shared/chapter-index/chapter-index.component';
+import {BookService} from '../../_services/book.service';
+import {Direction, EpubSection, EpubSequence, SectionPosition} from './epub-sequence';
+import {EpubSectionComponent} from './epub-section.component';
+
+interface Anchor {
+  element: Element;
+  offset: number;
+}
+
+const maxSections = 11;
+const maxCharacters = 3_000_000;
+
+@Component({
+  selector: 'app-continuous-reader',
+  imports: [TranslocoDirective, EpubSectionComponent, ChapterIndexComponent],
+  templateUrl: './continuous-reader.component.html',
+  styleUrl: './continuous-reader.component.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush
+})
+export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
+  readonly start = input.required<ProgressBookmark>();
+  readonly libraryId = input.required<number>();
+  readonly seriesId = input.required<number>();
+  readonly incognito = input.required<boolean>();
+  readonly settings = output<number>();
+  readonly standard = output<void>();
+  readonly closed = output<number>();
+
+  private readonly books = inject(BookService);
+  private readonly series = inject(SeriesService);
+  private readonly reader = inject(ReaderService);
+  private readonly progress = inject(ReaderProgressService);
+  private readonly sanitizer = inject(DomSanitizer);
+  private readonly cd = inject(ChangeDetectorRef);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly modal = inject(NgbModal);
+  private readonly viewport = viewChild.required<ElementRef<HTMLElement>>('viewport');
+  private readonly rendered = viewChildren(EpubSectionComponent);
+  private readonly resize = new ResizeObserver(() => this.reflow());
+  private readonly pending = new Map<Direction, Subscription>();
+  private readonly history: ProgressBookmark[] = [];
+  private sequence = new EpubSequence([]);
+  private navigation?: Subscription;
+  private requested?: ProgressBookmark;
+  private anchor?: Anchor;
+  private location?: ProgressBookmark;
+  private lastTop = 0;
+  private intentUntil = 0;
+  private dirty = false;
+  private timer?: ReturnType<typeof setTimeout>;
+  private frame = 0;
+
+  protected readonly sections = signal<EpubSection[]>([]);
+  protected readonly active = signal<EpubSection | null>(null);
+  protected readonly entries = signal<ChapterIndexEntry[]>([]);
+  protected readonly busy = signal(true);
+  protected readonly failed = signal(false);
+  protected readonly previousError = signal(false);
+  protected readonly nextError = signal(false);
+  protected readonly hasHistory = signal(false);
+  protected readonly dividers = signal(true);
+  protected readonly finished = signal(false);
+  protected readonly atCapacity = computed(() => {
+    const sections = this.sections();
+    return sections.length >= maxSections ||
+      sections.length >= 3 && sections.reduce((n, item) => n + item.size, 0) >= maxCharacters;
+  });
+  protected readonly atEnd = computed(() => {
+    const last = this.sections().at(-1);
+    return !!last && !this.sequence.adjacent(last, 1);
+  });
+
+  private get port() {
+    return this.viewport().nativeElement;
+  }
+
+  ngAfterViewInit() {
+    this.port.focus({preventScroll: true});
+    this.resize.observe(this.port);
+    this.loadIndex();
+  }
+
+  protected loadIndex(target = this.start()) {
+    this.busy.set(true);
+    this.failed.set(false);
+    this.navigation = this.series.getChapterIndex(this.seriesId()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: entries => {
+        this.sequence = new EpubSequence(entries);
+        this.entries.set(entries);
+        this.navigate(target, false);
+      },
+      error: () => this.fail()
+    });
+  }
+
+  private fail() {
+    this.busy.set(false);
+    this.failed.set(true);
+  }
+
+  protected retryNavigation() {
+    if (this.requested) this.navigate(this.requested, !!this.active());
+    else this.loadIndex(this.snapshot());
+  }
+
+  protected navigate(target: ProgressBookmark, remember = true) {
+    this.requested = target;
+    const position = this.sequence.position(target);
+    if (!position) {
+      this.fail();
+      return;
+    }
+    this.flush();
+    this.cancelRequests();
+    this.failed.set(false);
+    this.busy.set(true);
+    const previous = this.snapshot();
+    const show = (section: EpubSection) => {
+      if (remember) {
+        if (this.history.length >= 50) this.history.shift();
+        this.history.push(previous);
+      }
+      this.hasHistory.set(!!this.history.length);
+      this.anchor = undefined;
+      this.intentUntil = 0;
+      this.previousError.set(false);
+      this.nextError.set(false);
+      this.busy.set(false);
+      this.mount([section]);
+      const view = this.rendered()[0];
+      const element = view.target(target.bookScrollId);
+      const top = target.bookScrollId ? element.getBoundingClientRect().top : view.host.getBoundingClientRect().top;
+      this.moveBy(top - this.port.getBoundingClientRect().top - 12);
+      this.activate(view, element);
+      if (target.bookScrollId && this.anchor) this.anchor.offset = 12;
+      this.port.focus({preventScroll: true});
+      this.schedule();
+    };
+    const loaded = this.sections().find(s => s.entry === this.sequence.entries[position.index] && s.page === position.page);
+    if (loaded) show(loaded);
+    else this.navigation = this.fetch(position, show, () => this.fail());
+  }
+
+  private fetch(position: SectionPosition, ready: (section: EpubSection) => void, error: () => void): Subscription {
+    const entry = this.sequence.entries[position.index];
+    return this.books.getBookPage(entry.id, position.page).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: html => {
+        if (!html?.trim()) {
+          error();
+          return;
+        }
+        ready(this.sequence.section(position, this.sanitizer.bypassSecurityTrustHtml(html), html.length));
+      },
+      error
+    });
+  }
+
+  private mount(sections: EpubSection[]) {
+    this.resize.disconnect();
+    this.sections.set(sections);
+    this.cd.detectChanges();
+    this.resize.observe(this.port);
+    for (const view of this.rendered()) this.resize.observe(view.host);
+    this.restoreAnchor();
+  }
+
+  private schedule() {
+    if (this.frame || this.destroyRef.destroyed) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      if (!this.active() || this.busy()) return;
+      this.extend(1);
+      this.extend(-1);
+    });
+  }
+
+  private extend(direction: Direction) {
+    const failed = direction === 1 ? this.nextError : this.previousError;
+    if (failed() || this.pending.has(direction)) return;
+    const views = this.rendered();
+    const edge = direction === 1 ? views.at(-1)! : views[0];
+    const edgeSection = edge.section();
+    const viewport = this.port.getBoundingClientRect();
+    const rect = edge.host.getBoundingClientRect();
+    const distance = direction === 1 ? rect.bottom - viewport.bottom : viewport.top - rect.top;
+    if (distance > viewport.height * 1.4) return;
+    const next = this.sequence.adjacent(edge.section(), direction);
+    if (!next) return;
+    const entry = this.sequence.entries[next.index];
+    if (chapterState(entry) === 'unavailable') {
+      failed.set(true);
+      return;
+    }
+    const opposite = direction === 1 ? views[0] : views.at(-1)!;
+    const other = opposite.host.getBoundingClientRect();
+    const spare = direction === 1 ? viewport.top - other.bottom : other.top - viewport.bottom;
+    if (this.atCapacity() &&
+        (spare <= 0 || distance > 0 && spare < viewport.height * 1.4 || opposite.section() === this.active())) return;
+
+    const request = this.fetch(next, section => {
+      this.pending.delete(direction);
+      const current = this.sections();
+      if ((direction === 1 ? current.at(-1) : current[0]) !== edgeSection) {
+        this.schedule();
+        return;
+      }
+      const updated = direction === 1 ? [...current, section] : [section, ...current];
+      let size = updated.reduce((n, item) => n + item.size, 0);
+      while (updated.length > 3 && (updated.length > maxSections || size > maxCharacters)) {
+        const candidate = direction === 1 ? updated[0] : updated.at(-1)!;
+        const view = this.rendered().find(v => v.section() === candidate);
+        if (!view || candidate === this.active()) break;
+        const bounds = view.host.getBoundingClientRect();
+        const port = this.port.getBoundingClientRect();
+        if (direction === 1 ? bounds.bottom >= port.top : bounds.top <= port.bottom) break;
+        size -= candidate.size;
+        if (direction === 1) updated.shift();
+        else updated.pop();
+      }
+      this.mount(updated);
+      this.schedule();
+    }, () => {
+      this.pending.delete(direction);
+      failed.set(true);
+    });
+    if (!request.closed) this.pending.set(direction, request);
+  }
+
+  protected retry(direction: Direction) {
+    const edge = direction === 1 ? this.sections().at(-1) : this.sections()[0];
+    const next = edge && this.sequence.adjacent(edge, direction);
+    if (next && chapterState(this.sequence.entries[next.index]) === 'unavailable') {
+      this.flush();
+      this.cancelRequests();
+      this.requested = undefined;
+      this.loadIndex(this.snapshot());
+      return;
+    }
+    const failed = direction === 1 ? this.nextError : this.previousError;
+    failed.set(false);
+    this.schedule();
+  }
+
+  private moveBy(delta: number) {
+    this.port.scrollTop += delta;
+    this.lastTop = this.port.scrollTop;
+  }
+
+  private restoreAnchor() {
+    if (!this.anchor?.element.isConnected) return;
+    const offset = this.anchor.element.getBoundingClientRect().top - this.port.getBoundingClientRect().top;
+    const delta = offset - this.anchor.offset;
+    if (Math.abs(delta) > 0.5) this.moveBy(delta);
+  }
+
+  private reflow() {
+    if (!this.active() || this.destroyRef.destroyed) return;
+    if (Math.abs(this.port.scrollTop - this.lastTop) < 1) this.restoreAnchor();
+    this.schedule();
+  }
+
+  private activate(view: EpubSectionComponent, element: Element) {
+    const section = view.section();
+    if (this.active()?.entry.id !== section.entry.id) {
+      this.reader.replaceReaderUrl(this.libraryId(), this.seriesId(), section.entry.id, MangaFormat.EPUB,
+        this.incognito(), false, -1);
+    }
+    this.active.set(section);
+    this.finished.set(section.entry.pagesRead >= section.entry.pages);
+    this.anchor = {element, offset: element.getBoundingClientRect().top - this.port.getBoundingClientRect().top};
+    this.location = {chapterId: section.entry.id, pageNum: section.page, bookScrollId: view.path(element)};
+  }
+
+  protected intent() {
+    this.intentUntil = performance.now() + 1200;
+  }
+
+  protected onScroll() {
+    const delta = this.port.scrollTop - this.lastTop;
+    this.lastTop = this.port.scrollTop;
+    const before = this.active();
+    if (!before || !delta || this.busy()) return;
+    const reading = performance.now() <= this.intentUntil;
+    if (reading) this.intentUntil = performance.now() + 350;
+    const port = this.port.getBoundingClientRect();
+    const line = port.top + Math.min(64, port.height * .12);
+    const views = this.rendered();
+    const view = views.find(item => item.host.getBoundingClientRect().bottom > line) ?? views.at(-1)!;
+    if (before.entry.id !== view.section().entry.id) {
+      if (reading && delta > 0 && before.page === before.entry.pages - 1 &&
+          view.section().index === before.index + 1) {
+        this.save(true);
+      } else {
+        this.flush();
+      }
+    }
+    const passage = view.passage(line);
+    if (this.anchor?.element === passage && this.active() === view.section()) {
+      this.anchor.offset = passage.getBoundingClientRect().top - port.top;
+    } else {
+      this.activate(view, passage);
+    }
+    if (reading) {
+      this.dirty = true;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.flush(), 350);
+    }
+    this.schedule();
+  }
+
+  private save(complete: boolean) {
+    const section = this.active();
+    const location = this.location;
+    this.dirty = false;
+    if (!section || !location || this.incognito() || this.finished()) return;
+    const entry = section.entry;
+    const page = complete ? entry.pages : section.page;
+    this.progress.save({
+      libraryId: this.libraryId(), seriesId: this.seriesId(), volumeId: entry.volumeId,
+      chapterId: entry.id, page, bookScrollId: location.bookScrollId
+    });
+    entry.pagesRead = page;
+    entry.hasBookPosition = true;
+    this.finished.set(complete);
+  }
+
+  @HostListener('window:pagehide')
+  @HostListener('document:visibilitychange')
+  flush() {
+    clearTimeout(this.timer);
+    if (this.dirty) this.save(false);
+  }
+
+  snapshot(): ProgressBookmark {
+    return this.location ?? this.start();
+  }
+
+  protected finish() {
+    if (this.atEnd() && this.active() === this.sections().at(-1)) this.save(true);
+  }
+
+  protected back() {
+    const target = this.history.pop();
+    if (target) this.navigate(target, false);
+    this.hasHistory.set(!!this.history.length);
+  }
+
+  protected browse(dialog: TemplateRef<unknown>) {
+    this.flush();
+    const ref = this.modal.open(dialog, {size: 'lg', scrollable: true, ariaLabelledBy: 'continuous-index-title'});
+    this.navigation = ref.closed.pipe(
+      switchMap((entry: ChapterIndexEntry) => {
+        this.busy.set(true);
+        return this.reader.getProgress(entry.id);
+      }),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
+      next: location => {
+        const entry = this.sequence.entries.find(e => e.id === location.chapterId);
+        if (!entry) {
+          this.fail();
+          return;
+        }
+        this.navigate(location.pageNum >= entry.pages ? {chapterId: entry.id, pageNum: 0} : location);
+      },
+      error: () => {
+        this.requested = undefined;
+        this.fail();
+      }
+    });
+  }
+
+  protected key(event: KeyboardEvent) {
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      this.close();
+      return;
+    }
+    if (event.key === 'ArrowLeft' && event.altKey && this.history.length) {
+      event.preventDefault();
+      this.back();
+      return;
+    }
+    if (['ArrowDown', 'ArrowUp', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) this.intent();
+  }
+
+  protected close() {
+    this.flush();
+    this.cancelRequests();
+    this.closed.emit(this.snapshot().chapterId);
+  }
+
+  private cancelRequests() {
+    this.navigation?.unsubscribe();
+    for (const request of this.pending.values()) request.unsubscribe();
+    this.pending.clear();
+  }
+
+  ngOnDestroy() {
+    this.flush();
+    cancelAnimationFrame(this.frame);
+    this.resize.disconnect();
+    this.cancelRequests();
+  }
+}

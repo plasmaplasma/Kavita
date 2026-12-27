@@ -1581,6 +1581,21 @@
         "load-error": "Could not load the series contents. Try again."
     },
 
+    "continuous-reader": {
+        "title": "Infinite scrolling",
+        "contents": "Series contents",
+        "private": "Incognito mode",
+        "settings": "Reader settings",
+        "back": "Return to previous passage",
+        "standard": "Switch to standard scrolling",
+        "dividers": "Show chapter headings",
+        "close": "Close reader",
+        "loading": "Loading passage…",
+        "error": "This passage is unavailable.",
+        "retry": "Retry",
+        "end": "End of available chapters",
+        "finish": "Mark final chapter read"
+    },
     "book-reader": {
         "series-index": "Browse series contents",
         "return-chapter": "Return to the previous reading location",
@@ -2269,6 +2284,7 @@
         "layout-mode-label": "{{manage-reading-profiles.layout-mode-book-label}}",
         "layout-mode-tooltip": "Scroll: Mirrors epub file (usually one long scrolling page per chapter).<br/>1 Column: Creates a single virtual page at a time.<br/>2 Column: Creates two virtual pages at a time laid out side-by-side.",
         "layout-mode-option-scroll": "Scroll",
+        "layout-mode-option-continuous": "Infinite scrolling",
         "layout-mode-option-1col": "1 Column",
         "layout-mode-option-2col": "2 Column",
         "color-theme-title": "Color Theme",
@@ -5243,6 +5259,7 @@
         "double": "Double",
         "double-manga": "Double (Manga)",
         "scroll": "Scroll",
+        "infinite-scroll": "Infinite scrolling",
         "1-column": "1 Column",
         "2-column": "2 Column",
         "cards": "Cards",

@@ -104,8 +104,13 @@ export class EpubReaderSettingsService {
   public readonly epubFonts = this._epubFonts.asReadonly();
 
   // Computed signals for derived state
+  public readonly continuous = computed(() =>
+    this.formGroup.bookReaderLayoutMode().value() === BookPageLayoutMode.Continuous &&
+    this.writingStyle() === WritingStyle.Horizontal);
+
   public readonly layoutMode = computed(() => {
     const layout = this.formGroup.bookReaderLayoutMode().value();
+    if (layout === BookPageLayoutMode.Continuous) return BookPageLayoutMode.Default;
     const mobileDevice = this.breakpointService.isMobile();
 
     if (layout !== BookPageLayoutMode.Column2 || !mobileDevice) return layout;
@@ -240,7 +245,7 @@ export class EpubReaderSettingsService {
 
     // Default back to Col 1 in this case
     if (newStyle === WritingStyle.Vertical ) {
-      if (this.layoutMode() === BookPageLayoutMode.Column2) {
+      if (this.layoutMode() === BookPageLayoutMode.Column2 || this.continuous()) {
         this.updateLayoutMode(BookPageLayoutMode.Column1);
       }
     }
@@ -365,7 +370,7 @@ export class EpubReaderSettingsService {
 
     // Update from signals
     data.bookReaderTapToPaginate = this.clickToPaginate();
-    data.bookReaderLayoutMode = this.layoutMode();
+    data.bookReaderLayoutMode = modelSettings.bookReaderLayoutMode;
     data.bookReaderImmersiveMode = this.immersiveMode();
     data.bookReaderReadingDirection = this.readingDirection();
     data.bookReaderWritingStyle = this.writingStyle();

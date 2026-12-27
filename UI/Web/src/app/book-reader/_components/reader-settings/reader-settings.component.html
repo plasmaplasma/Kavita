@@ -173,6 +173,14 @@
                     <label class="btn btn-outline-primary" for="layout-mode-col2">{{ t('layout-mode-option-2col') }}</label>
                   }
                 </div>
+                @if (writingStyle() === WritingStyle.Horizontal) {
+                  <input type="radio" name="layoutMode" class="btn-check" id="layout-mode-continuous" autocomplete="off"
+                         [checked]="settingsForm.bookReaderLayoutMode().value() === BookPageLayoutMode.Continuous"
+                         (change)="settingsForm.bookReaderLayoutMode().value.set(BookPageLayoutMode.Continuous)">
+                  <label class="btn btn-outline-primary w-100 mt-2" for="layout-mode-continuous">
+                    <i class="fa-solid fa-infinity me-1" aria-hidden="true"></i>{{t('layout-mode-option-continuous')}}
+                  </label>
+                }
               </div>
             </ng-template>
           </div>
