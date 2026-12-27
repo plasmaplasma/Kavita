@@ -208,11 +208,12 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
         CancellationToken ct = default) => SaveProgressCore(progressDto, userId, saveToReadingSession, null, ct);
 
     public Task<bool> SaveEpubProgress(EpubProgressRequest request, int userId, CancellationToken ct) =>
-        SaveProgressCore(request.Position, userId, true, request.Pages, ct);
+        SaveProgressCore(request.Position, userId, true, request, ct);
 
     private async Task<bool> SaveProgressCore(ProgressDto progressDto, int userId, bool saveToReadingSession,
-        int? expectedPages, CancellationToken ct)
+        EpubProgressRequest? request, CancellationToken ct)
     {
+        var expectedPages = request?.Pages;
         DateTime? expected = expectedPages.HasValue ? progressDto.LastModifiedUtc : null;
         if (!await unitOfWork.UserRepository.HasAccessToChapter(userId, progressDto.ChapterId, ct)) return false;
 
@@ -292,8 +293,8 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
                 unitOfWork.AppUserProgressRepository.Update(userProgress);
             }
 
-            if (!unitOfWork.HasChanges() || (expected.HasValue
-                    ? await unitOfWork.CommitProgressAsync(userId, progressDto.ChapterId, totalPages, expected.Value, ct)
+            if (!unitOfWork.HasChanges() || (request != null
+                    ? await unitOfWork.CommitProgressAsync(userId, request, ct)
                     : await unitOfWork.CommitAsync(ct)))
             {
                 progressDto.LastModifiedUtc = userProgress.LastModifiedUtc;

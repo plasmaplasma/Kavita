@@ -989,7 +989,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
     if (page === null || (page === 0 && !this.lastSeenScrollPartPath)) return;
 
     this.readerProgressService.save({
-      pages: this.maxPages(),
+      pages: this.maxPages(), epubContentHash: this.chapter.epubContentHash,
       libraryId: this.libraryId,
       seriesId: this.seriesId,
       volumeId: this.volumeId,
@@ -1152,11 +1152,10 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
       this.setupReaderSettingEffects(this.injector);
 
       forkJoin({
-        chapter: this.seriesService.getChapter(this.chapterId),
-        progress: this.readerProgressService.load(this.chapterId, this.incognitoMode()),
+        reading: this.readerProgressService.load(chapterId, this.incognitoMode(), this.seriesService.getChapter(chapterId)),
         chapters: this.bookService.getBookChapters(this.chapterId),
       }).pipe(takeUntil(this.chapterChanged), takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: ({chapter, progress, chapters}) => {
+        next: ({reading: {chapter, progress}, chapters}) => {
           this.authorText.set(chapter.writers.map(p => p.name).join(', '));
           this.setupBookReader(chapter, progress, chapters, firstLoad, restore);
         },
@@ -2623,7 +2622,7 @@ export class BookReaderComponent implements OnInit, AfterViewInit, OnDestroy, Af
    */
    turnOffIncognito() {
     this.incognitoMode.set(false);
-    this.readerProgressService.load(this.chapterId, false).pipe(
+    this.readerProgressService.load(this.chapterId, false, of(this.chapter)).pipe(
       takeUntil(this.chapterChanged), takeUntilDestroyed(this.destroyRef)
     ).subscribe(() => this.saveProgress());
     this.replaceReaderUrl();

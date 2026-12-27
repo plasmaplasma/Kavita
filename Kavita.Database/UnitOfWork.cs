@@ -1,5 +1,4 @@
-﻿using System;
-using System.Data;
+﻿using System.Data;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -100,23 +99,30 @@ public class UnitOfWork : IUnitOfWork
     /// Commits pending changes inside an IMMEDIATE SQLite transaction so writer contention
     /// waits on the writer lock (via busy_timeout) instead of failing with SQLITE_BUSY_SNAPSHOT.
     /// </summary>
-    public async Task<bool> CommitAsync(CancellationToken ct = default)
+    public Task<bool> CommitAsync(CancellationToken ct = default) => CommitCoreAsync(false, ct);
+
+    public Task<bool> CommitSeriesScanAsync(CancellationToken ct = default) => CommitCoreAsync(true, ct);
+
+    private async Task<bool> CommitCoreAsync(bool reconcileEpubProgress, CancellationToken ct)
     {
         await using var tx = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        if (reconcileEpubProgress) await EpubProgressReconciler.ApplyAsync(_context, ct);
         var result = await _context.SaveChangesAsync(ct) > 0;
         await tx.CommitAsync(ct);
         return result;
     }
 
-    public async Task<bool> CommitProgressAsync(int userId, int chapterId, int pages, DateTime expected, CancellationToken ct)
+    public async Task<bool> CommitProgressAsync(int userId, EpubProgressRequest request, CancellationToken ct)
     {
         await using var tx = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        var chapterId = request.Position.ChapterId;
         var current = await _context.AppUserProgresses
             .Where(p => p.AppUserId == userId && p.ChapterId == chapterId)
             .Select(p => p.LastModifiedUtc)
             .FirstOrDefaultAsync(ct);
-        if (current != expected || !await _context.Chapter.AnyAsync(c =>
-                c.Id == chapterId && c.Pages == pages && !c.EpubFileMissing, ct))
+        if (current != request.Position.LastModifiedUtc || !await _context.Chapter.AnyAsync(c =>
+                c.Id == chapterId && c.Pages == request.Pages && !c.EpubFileMissing &&
+                (request.ContentHash == null || c.EpubContentHash == request.ContentHash), ct))
             throw new ProgressConflictException();
 
         var saved = await _context.SaveChangesAsync(ct) > 0;

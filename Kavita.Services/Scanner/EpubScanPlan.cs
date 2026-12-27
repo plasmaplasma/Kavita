@@ -38,7 +38,8 @@ internal sealed record EpubScanPlan(IReadOnlyList<EpubScanEntry> Entries, IReadO
         var changes = Entries.Where(e => e.Action != EpubScanAction.Reused)
             .Select(e => new EpubScanChangeDto(e.Action.ToString().ToLowerInvariant(), e.Existing?.Id,
                 Path.GetFileName(e.Info.FullFilePath), e.Action == EpubScanAction.Moved
-                    ? Path.GetFileName(e.Existing!.Files.Single().FilePath) : null))
+                    ? Path.GetFileName(e.Existing!.Files.Single().FilePath) : null,
+                e.Existing?.Pages, e.Pages))
             .ToList();
         changes.AddRange(Missing.Select(c => new EpubScanChangeDto("missing", c.Id, Path.GetFileName(c.Files.Single().FilePath))));
         return new EpubScanPreviewDto(Entries.Count - Added - Moved - Updated, Updated, Moved, Added, Missing.Count, issues, changes);
@@ -122,7 +123,7 @@ internal sealed record EpubScanPlan(IReadOnlyList<EpubScanEntry> Entries, IReadO
                 (_, null) => EpubScanAction.Moved,
                 ({ EpubFileMissing: true }, _) => EpubScanAction.Restored,
                 ({ } existing, { } file) when file.Bytes != stamp.Bytes || file.FileLastWriteTimeUtc != stamp.LastWriteTimeUtc ||
-                    file.Pages != pages || existing.EpubContentHash != null && existing.EpubContentHash != hash
+                    file.Pages != pages || existing.Pages != pages || existing.EpubContentHash != null && existing.EpubContentHash != hash
                     => EpubScanAction.Updated,
                 _ => EpubScanAction.Reused
             };
