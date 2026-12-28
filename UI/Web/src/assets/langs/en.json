@@ -1696,6 +1696,7 @@
     },
 
     "series-detail": {
+        "no-readable-chapters": "No chapters are available to read.",
         "chapter-list": "Chapters",
         "page-settings-title": "Page Settings",
         "close": "{{common.close}}",

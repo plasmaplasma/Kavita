@@ -36,7 +36,7 @@ import {DrawerService} from '../../../_services/drawer.service';
 import {KavitaplusDrawerComponent} from '../kavitaplus-drawer/kavitaplus-drawer.component';
 import {KavitaplusTooltipComponent} from '../kavitaplus-tooltip/kavitaplus-tooltip.component';
 import {ToastrService} from '@openng/ngx-toastr';
-import {catchError, debounceTime, EMPTY, of, ReplaySubject, tap} from 'rxjs';
+import {catchError, debounceTime, EMPTY, of, ReplaySubject, Subject, switchMap, tap} from 'rxjs';
 import {takeUntilDestroyed} from "@angular/core/rxjs-interop";
 import {UserReview} from "../../../_models/user-review";
 import {ExternalSeriesCardComponent} from '../../../cards/external-series-card/external-series-card.component';
@@ -117,6 +117,7 @@ import {UtilityService} from "../../../shared/_services/utility.service";
 import {ImageService} from "../../../_services/image.service";
 import {NavService} from "../../../_services/nav.service";
 import {ReaderService} from "../../../_services/reader.service";
+import {ReaderResume} from "../../../_models/readers/reader-resume";
 import {Volume} from "../../../_models/volume";
 import {Chapter, LooseLeafOrDefaultNumber, SpecialVolumeNumber} from "../../../_models/chapter";
 import {LibraryType} from "../../../_models/library/library";
@@ -276,9 +277,15 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
   showScrobbleControls = computed(() => this.licenseService.hasActiveLicense() && this.libraryAllowsScrobbling());
 
   protected readonly chapterIndex = signal<ChapterIndexEntry[] | null>(null);
+  private readonly resumeRequests = new Subject<number>();
+  private readonly resumeResult = signal<{seriesId: number, state: ReaderResume} | null>(null);
+  private readonly resume = computed(() => {
+    const result = this.resumeResult();
+    return result?.seriesId === this.seriesId() ? result.state : null;
+  });
   protected readonly noAvailableChapters = computed(() =>
-    this.chapterIndex()?.every(entry => chapterState(entry) === 'unavailable') ?? false);
-  currentlyReadingChapter = signal<Chapter | null>(null);
+    this.resume()?.chapter === null || (this.chapterIndex()?.every(entry => chapterState(entry) === 'unavailable') ?? false));
+  readonly currentlyReadingChapter = computed(() => this.resume()?.chapter ?? null);
   continueReadingTitle = computed(() => {
     const currentlyReadingChp = this.currentlyReadingChapter();
     if (currentlyReadingChp === null || !this.hasReadingProgress()) return '';
@@ -326,18 +333,10 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
 
     return currentlyReadingChp.title;
   });
-  hasReadingProgress = signal<boolean>(false);
-  readingProgressStatus = computed(() => {
-    const hasProgress = this.hasReadingProgress();
-    const series = this.series();
-
-    if (!series || !hasProgress) return ReadingProgressStatus.NoProgress;
-
-    if (series.pagesRead >= series.pages) {
-      return ReadingProgressStatus.FullyRead;
-    }
-
-    return ReadingProgressStatus.Progress;
+  readonly hasReadingProgress = computed(() => this.resume()?.hasProgress ?? false);
+  readonly readingProgressStatus = computed(() => {
+    if (!this.hasReadingProgress()) return ReadingProgressStatus.NoProgress;
+    return this.resume()?.fullyRead ? ReadingProgressStatus.FullyRead : ReadingProgressStatus.Progress;
   });
   hasSpecials = computed(() => this.specials().length > 0);
 
@@ -554,6 +553,14 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
   }
 
   ngOnInit(): void {
+    this.resumeRequests.pipe(
+      switchMap(seriesId => this.readerService.getResumeState(seriesId).pipe(
+        tap(state => this.resumeResult.set({seriesId, state})),
+        catchError(() => EMPTY)
+      )),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe();
+
     this.loadPage$.pipe(takeUntilDestroyed(this.destroyRef), debounceTime(300), tap(val => this.loadSeries(this.seriesId(), val))).subscribe();
 
     this.messageHub.messages$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(event => {
@@ -910,18 +917,7 @@ class SeriesDetailComponent implements OnInit, AfterViewInit {
   }
 
   setContinuePoint() {
-    const seriesId = this.seriesId();
-    this.readerService.hasSeriesProgress(seriesId).subscribe(hasProgress => {
-      if (this.seriesId() === seriesId) this.hasReadingProgress.set(hasProgress);
-    });
-
-    if (this.noAvailableChapters()) {
-      this.currentlyReadingChapter.set(null);
-      return;
-    }
-    this.readerService.getCurrentChapter(seriesId).subscribe(chapter => {
-      if (this.seriesId() === seriesId) this.currentlyReadingChapter.set(chapter);
-    });
+    this.resumeRequests.next(this.seriesId());
   }
 
   read(incognitoMode: boolean = false) {

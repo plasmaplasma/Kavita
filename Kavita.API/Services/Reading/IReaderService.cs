@@ -27,6 +27,7 @@ public interface IReaderService
     int CapPageToChapter(Chapter chapter, int page);
     Task<int> GetNextChapterIdAsync(int seriesId, int volumeId, int currentChapterId, int userId, CancellationToken ct = default);
     Task<int> GetPrevChapterIdAsync(int seriesId, int volumeId, int currentChapterId, int userId, CancellationToken ct = default);
+    Task<ReaderResumeDto> GetResumeState(int seriesId, int userId, CancellationToken ct = default);
     Task<ChapterDto> GetContinuePoint(int seriesId, int userId, CancellationToken ct = default);
     IDictionary<int, int> GetPairs(IEnumerable<FileDimensionDto> dimensions);
     Task<string> GetThumbnail(Chapter chapter, int pageNum, IEnumerable<string> cachedImages, CancellationToken ct = default);
