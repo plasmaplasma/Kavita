@@ -94,6 +94,8 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
         var series = await unitOfWork.SeriesRepository.GetSeriesByIdAsync(seriesId, ct: ct);
         if (series == null) throw new KavitaException("series-doesnt-exist");
 
+        chapters = chapters.Where(c => !c.EpubFileMissing).ToList();
+        if (chapters.Count == 0) return;
         var progresses = await GetChapterProgress(user.Id, series.Id, chapters, ct);
 
         foreach (var chapter in chapters)
@@ -145,6 +147,8 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
     public async Task MarkChaptersAsUnread(AppUser user, int seriesId, IList<Chapter> chapters,
         CancellationToken ct = default)
     {
+        chapters = chapters.Where(c => !c.EpubFileMissing).ToList();
+        if (chapters.Count == 0) return;
         var progresses = await GetChapterProgress(user.Id, seriesId, chapters, ct);
 
         var seenVolume = new Dictionary<int, bool>();
@@ -425,13 +429,28 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
     /// </summary>
     public async Task<ChapterDto> GetContinuePoint(int seriesId, int userId, CancellationToken ct = default)
     {
-        var chapters = await unitOfWork.ChapterRepository.GetReadingOrderAsync(seriesId, userId, ct);
-        var lastReadByChapter = await unitOfWork.ReadingSessionRepository.GetLastReadByChapterAsync(seriesId, userId, ct);
+        var state = await GetResumeState(seriesId, userId, ct);
+        return state.Chapter ?? throw new KavitaNotFoundException();
+    }
 
-        var target = await unitOfWork.SeriesRepository.UsesChapterOrganizationAsync(seriesId, ct)
-            ? ReadingOrder.ContinueSerial(chapters, lastReadByChapter)
-            : ReadingOrder.ContinuePoint(chapters, lastReadByChapter);
-        return await GetChapterDtoOrThrow(target, userId, ct);
+    public async Task<ReaderResumeDto> GetResumeState(int seriesId, int userId, CancellationToken ct = default)
+    {
+        var selection = await SelectResume(seriesId, userId, null, ct);
+        if (selection == null) return new ReaderResumeDto(null, false, false);
+
+        var chapter = await GetChapterDtoOrThrow(selection.Current.Id, userId, ct);
+        return new ReaderResumeDto(chapter, selection.HasProgress, selection.FullyRead);
+    }
+
+    private async Task<ReadingSelection?> SelectResume(int seriesId, int userId, int? volumeId, CancellationToken ct)
+    {
+        var chapters = await unitOfWork.ChapterRepository.GetReadingOrderAsync(seriesId, userId, ct);
+        if (volumeId.HasValue) chapters = chapters.Where(c => c.VolumeId == volumeId.Value).ToList();
+        if (chapters.Count == 0) return null;
+
+        var sessions = await unitOfWork.ReadingSessionRepository.GetLastReadByChapterAsync(seriesId, userId, ct);
+        var serial = await unitOfWork.SeriesRepository.UsesChapterOrganizationAsync(seriesId, ct);
+        return ReadingOrder.SelectResume(chapters, sessions, serial);
     }
 
     private async Task<ChapterDto> GetChapterDtoOrThrow(int chapterId, int userId, CancellationToken ct)
@@ -620,191 +639,66 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
         var series = await unitOfWork.SeriesRepository.GetSeriesDtoByIdAsync(seriesId, userId, ct);
         if (series == null) return RereadDto.Dont();
 
-        var namingContext = await CreateNamingContext(userId, libraryId);
-
-        var continuePoint = await GetContinuePoint(seriesId, userId, ct);
-        var continuePointLabel = await FormatReReadLabel(userId, namingContext, continuePoint);
-
-        var lastProgress = await unitOfWork.AppUserProgressRepository.GetLatestProgressForSeries(seriesId, userId, ct);
-
-        if (lastProgress == null || !await unitOfWork.AppUserProgressRepository.AnyUserProgressForSeriesAsync(seriesId, userId, ct))
-        {
-            return new RereadDto
-            {
-                ShouldPrompt = false,
-                ChapterOnContinue = new RereadChapterDto(libraryId, seriesId, continuePoint.VolumeId, continuePoint.Id, continuePointLabel, continuePoint.Format),
-            };
-        }
-
-        // Series is fully read, prompt for full reread
-        if (series.PagesRead >= series.Pages)
-        {
-            var firstChapter = await unitOfWork.ChapterRepository.GetFirstChapterForSeriesAsync(seriesId, userId, ct);
-
-            if (firstChapter != null)
-            {
-                // We will be rereading the series, use its name as label
-                return new RereadDto
-                {
-                    ShouldPrompt = true,
-                    FullReread = true,
-                    TimePrompt = false,
-                    ChapterOnContinue = new RereadChapterDto(libraryId, seriesId, continuePoint.VolumeId, continuePoint.Id, continuePointLabel, continuePoint.Format),
-                    ChapterOnReread = new RereadChapterDto(libraryId, seriesId, firstChapter.VolumeId, firstChapter.Id, series.Name, continuePoint.Format),
-                };
-            }
-
-        }
-
-        var userPreferences = await unitOfWork.UserRepository.GetPreferencesForUser(userId, ct);
-
-        return await BuildRereadDto(
-            namingContext,
-            userId,
-            userPreferences,
-            series.LibraryId,
-            seriesId,
-            continuePoint,
-            continuePointLabel,
-            lastProgress.Value,
-            getPrevChapter: async () =>
-            {
-                var chapterId = await GetPrevChapterIdAsync(seriesId, continuePoint.VolumeId, continuePoint.Id, userId, ct);
-                if (chapterId == -1) return null;
-
-                return await unitOfWork.ChapterRepository.GetChapterDtoAsync(chapterId, userId, ct);
-            },
-            isValidPrevChapter: prevChapter => prevChapter != null
-        );
+        var namingContext = await CreateNamingContext(userId, series.LibraryId);
+        return await BuildRereadDto(userId, seriesId, series.LibraryId, null, namingContext, series.Name, ct);
     }
 
     public async Task<RereadDto> CheckVolumeForReRead(int userId, int volumeId, int seriesId, int libraryId,
         CancellationToken ct = default)
     {
-        var userPreferences = await unitOfWork.UserRepository.GetPreferencesForUser(userId, ct);
-
         var volume = await unitOfWork.VolumeRepository.GetVolumeDtoAsync(volumeId, userId, ct);
         if (volume == null) return RereadDto.Dont();
 
         var namingContext = await CreateNamingContext(userId, libraryId);
-
-        var volumeChapters = (await unitOfWork.ChapterRepository.GetReadingOrderAsync(seriesId, userId, ct))
-            .Where(c => c.VolumeId == volumeId)
-            .ToList();
-        var lastReadByChapter = await unitOfWork.ReadingSessionRepository.GetLastReadByChapterAsync(seriesId, userId, ct);
-        var continuePoint = await GetChapterDtoOrThrow(ReadingOrder.ContinuePoint(volumeChapters, lastReadByChapter), userId, ct);
-        var continuePointLabel = await FormatReReadLabel(userId, namingContext, continuePoint);
-
-        var lastProgress = await unitOfWork.AppUserProgressRepository.GetLatestProgressForVolume(volumeId, userId, ct);
-
-        // Check if there's no progress on the volume
-        if (lastProgress == null || volume.PagesRead == 0)
-        {
-            return new RereadDto
-            {
-                ShouldPrompt = false,
-                ChapterOnContinue = new RereadChapterDto(libraryId, seriesId, volumeId, continuePoint.Id, continuePointLabel, continuePoint.Format),
-            };
-        }
-
-        // Volume is fully read, prompt for full reread
-        if (volume.PagesRead >= volume.Pages)
-        {
-            var firstChapter = await unitOfWork.ChapterRepository.GetFirstChapterForVolumeAsync(volumeId, userId, ct);
-
-            if (firstChapter != null)
-            {
-                // We will be rereading the volume, use its name as label
-                var displayName = namingContext.FormatVolumeName(volume);
-
-                return new RereadDto
-                {
-                    ShouldPrompt = true,
-                    FullReread = true,
-                    TimePrompt = false,
-                    ChapterOnContinue = new RereadChapterDto(libraryId, seriesId, volumeId, continuePoint.Id, continuePointLabel, continuePoint.Format),
-                    ChapterOnReread = new RereadChapterDto(libraryId, seriesId, volumeId, firstChapter.Id, displayName, continuePoint.Format),
-                };
-            }
-        }
-
-        return await BuildRereadDto(
-            namingContext,
-            userId,
-            userPreferences,
-            libraryId,
-            seriesId,
-            continuePoint,
-            continuePointLabel,
-            lastProgress.Value,
-            getPrevChapter: async () =>
-            {
-                var chapterId = await GetPrevChapterIdAsync(seriesId, continuePoint.VolumeId, continuePoint.Id, userId, ct);
-                if (chapterId == -1) return null;
-
-                return await unitOfWork.ChapterRepository.GetChapterDtoAsync(chapterId, userId, ct);
-            },
-            isValidPrevChapter: prevChapter => prevChapter != null && prevChapter.VolumeId == volume.Id
-        );
+        return await BuildRereadDto(userId, seriesId, libraryId, volumeId, namingContext,
+            namingContext.FormatVolumeName(volume), ct);
     }
 
-    private async Task<RereadDto> BuildRereadDto(
-        LocalizedNamingContext namingContext,
-        int userId,
-        AppUserPreferences userPreferences,
-        int libraryId,
-        int seriesId,
-        ChapterDto continuePoint,
-        string continuePointLabel,
-        DateTime lastProgress,
-        Func<Task<ChapterDto?>> getPrevChapter,
-        Func<ChapterDto?, bool> isValidPrevChapter)
+    private async Task<RereadDto> BuildRereadDto(int userId, int seriesId, int libraryId, int? volumeId,
+        LocalizedNamingContext namingContext, string scopeLabel, CancellationToken ct)
     {
-        var daysSinceLastProgress = (DateTime.UtcNow - lastProgress).Days;
-        var reReadForTime = userPreferences.PromptForRereadsAfter != 0 && daysSinceLastProgress > userPreferences.PromptForRereadsAfter;
+        var selection = await SelectResume(seriesId, userId, volumeId, ct);
+        if (selection == null) return RereadDto.Dont();
 
-        // Next up chapter has progress, re-read if it's fully read or long ago
-        if (continuePoint.PagesRead > 0)
+        var chapter = await GetChapterDtoOrThrow(selection.Current.Id, userId, ct);
+        var label = await FormatReReadLabel(userId, namingContext, chapter);
+        var current = new RereadChapterDto(libraryId, seriesId, chapter.VolumeId, chapter.Id, label, chapter.Format);
+        if (!selection.HasProgress)
+            return new RereadDto { ShouldPrompt = false, ChapterOnContinue = current };
+
+        if (selection.FullyRead)
         {
-            var reReadChapterDto = new RereadChapterDto(libraryId, seriesId, continuePoint.VolumeId, continuePoint.Id, continuePointLabel, continuePoint.Format);
-
+            var first = selection.First;
             return new RereadDto
             {
-                ShouldPrompt = continuePoint.PagesRead >= continuePoint.Pages || reReadForTime,
-                TimePrompt = continuePoint.PagesRead < continuePoint.Pages,
-                DaysSinceLastRead = daysSinceLastProgress,
-                ChapterOnContinue = reReadChapterDto,
-                ChapterOnReread = reReadChapterDto
+                ShouldPrompt = true,
+                FullReread = true,
+                TimePrompt = false,
+                ChapterOnContinue = current,
+                ChapterOnReread = new RereadChapterDto(libraryId, seriesId, first.VolumeId, first.Id,
+                    scopeLabel, chapter.Format)
             };
         }
 
-        var prevChapter = await getPrevChapter();
-
-        // There is no valid previous chapter, use continue point for re-read
-        if (prevChapter == null || !isValidPrevChapter(prevChapter))
+        var days = selection.LastProgressUtc is { } last ? (DateTime.UtcNow - last).Days : 0;
+        var preferences = await unitOfWork.UserRepository.GetPreferencesForUser(userId, ct);
+        var timePrompt = preferences.PromptForRereadsAfter != 0 && days > preferences.PromptForRereadsAfter;
+        var completed = selection.Current.PagesRead >= selection.Current.Pages;
+        var reread = current;
+        if (timePrompt && !selection.Current.HasStarted && selection.Previous is { } previous)
         {
-            var reReadChapterDto = new RereadChapterDto(libraryId, seriesId, continuePoint.VolumeId, continuePoint.Id, continuePointLabel, continuePoint.Format);
-
-            return new RereadDto
-            {
-                ShouldPrompt = continuePoint.PagesRead >= continuePoint.Pages || reReadForTime,
-                TimePrompt = continuePoint.PagesRead < continuePoint.Pages,
-                DaysSinceLastRead = daysSinceLastProgress,
-                ChapterOnContinue = reReadChapterDto,
-                ChapterOnReread = reReadChapterDto,
-            };
+            var prior = await GetChapterDtoOrThrow(previous.Id, userId, ct);
+            var priorLabel = await FormatReReadLabel(userId, namingContext, prior);
+            reread = new RereadChapterDto(libraryId, seriesId, prior.VolumeId, prior.Id, priorLabel, prior.Format);
         }
-
-        // Prompt if it's been a while and might need a refresher (start with the prev chapter)
-        var prevChapterLabel = await FormatReReadLabel(userId, namingContext, prevChapter);
 
         return new RereadDto
         {
-            ShouldPrompt = reReadForTime,
-            TimePrompt = true,
-            DaysSinceLastRead = daysSinceLastProgress,
-            ChapterOnContinue = new RereadChapterDto(libraryId, seriesId, continuePoint.VolumeId, continuePoint.Id, continuePointLabel, continuePoint.Format),
-            ChapterOnReread = new RereadChapterDto(libraryId, seriesId, prevChapter.VolumeId, prevChapter.Id, prevChapterLabel, prevChapter.Format),
+            ShouldPrompt = completed || timePrompt,
+            TimePrompt = !completed && timePrompt,
+            DaysSinceLastRead = days,
+            ChapterOnContinue = current,
+            ChapterOnReread = reread
         };
     }
 
@@ -814,7 +708,7 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
         var userPreferences = await unitOfWork.UserRepository.GetPreferencesForUser(userId, ct);
 
         var chapter = await unitOfWork.ChapterRepository.GetChapterDtoAsync(chapterId, userId, ct);
-        if (chapter == null) return RereadDto.Dont();
+        if (chapter == null || chapter.EpubFileMissing || chapter.Pages <= 0) return RereadDto.Dont();
 
         var lastProgress = await unitOfWork.AppUserProgressRepository.GetLatestProgressForChapter(chapterId, userId, ct);
 
@@ -824,7 +718,7 @@ public class ReaderService(IUnitOfWork unitOfWork, ILogger<ReaderService> logger
         var reReadChapter = new RereadChapterDto(libraryId, seriesId, chapter.VolumeId, chapterId, chapterLabel, chapter.Format);
 
         // No progress, read it
-        if (lastProgress == null || chapter.PagesRead == 0)
+        if (lastProgress == null || (chapter.PagesRead == 0 && !chapter.HasBookPosition))
         {
             return new RereadDto
             {

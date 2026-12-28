@@ -418,7 +418,7 @@ public class ChapterRepository(DataContext context, IMapper mapper) : IChapterRe
     {
         return await context.Chapter
             .Where(c => c.Volume.SeriesId == seriesId)
-            .Where(c => !c.EpubFileMissing)
+            .Where(c => !c.EpubFileMissing && c.Pages > 0 && (c.EpubContentHash == null || c.Files.Any()))
             .ApplyDefaultChapterOrdering()
             .ProjectToWithProgress<Chapter, ReadingOrderChapter>(mapper, userId)
             .ToListAsync(ct);

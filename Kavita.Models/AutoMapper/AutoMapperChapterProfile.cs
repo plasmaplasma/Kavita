@@ -49,6 +49,8 @@ internal static class AutoMapperChapterProfileBaseExtensions
         where TDest: ChapterDto
     {
         return mapping
+            .ForMember(dest => dest.HasBookPosition, opt => opt.MapFrom(src =>
+                src.UserProgress.Any(p => p.AppUserId == userId && !string.IsNullOrEmpty(p.BookScrollId))))
             .ForMember(dest => dest.PagesRead,
                 opt => opt.MapFrom(src =>
                     src.UserProgress

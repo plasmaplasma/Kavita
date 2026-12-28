@@ -20,6 +20,7 @@ public class ChapterDto : IHasReadTimeEstimate, IHasMetadataIds, IHasCoverImageD
 {
     /// <inheritdoc cref="Chapter.Id"/>
     public int Id { get; init; }
+    public bool EpubFileMissing { get; init; }
     public string? EpubContentHash { get; init; }
     /// <inheritdoc cref="Chapter.Range"/>
     public string Range { get; init; } = default!;
@@ -46,6 +47,7 @@ public class ChapterDto : IHasReadTimeEstimate, IHasMetadataIds, IHasCoverImageD
     /// Calculated at API time. Number of pages read for this Chapter for logged-in user.
     /// </summary>
     public int PagesRead { get; set; }
+    public bool HasBookPosition { get; init; }
     /// <summary>
     /// Total number of complete reads
     /// </summary>

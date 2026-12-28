@@ -5,11 +5,36 @@ using Kavita.Models.Reading;
 
 namespace Kavita.Services.Reading;
 
+internal sealed record ReadingSelection(ReadingOrderChapter Current, ReadingOrderChapter First,
+    ReadingOrderChapter? Previous, bool HasProgress, bool FullyRead, DateTime? LastProgressUtc);
+
 /// <summary>
 /// Next, previous and continue over a series' chapters in reading order, see IChapterRepository.GetReadingOrderAsync
 /// </summary>
 public static class ReadingOrder
 {
+    internal static ReadingSelection? SelectResume(IList<ReadingOrderChapter> chapters,
+        IReadOnlyDictionary<int, DateTime> sessions, bool serial)
+    {
+        if (chapters.Count == 0) return null;
+        var target = serial ? ContinueSerial(chapters, sessions) : ContinuePoint(chapters, sessions);
+        var index = IndexOf(chapters, target);
+        var started = chapters.Where(c => c.HasStarted).ToList();
+        return new ReadingSelection(chapters[index], chapters[0], index > 0 ? chapters[index - 1] : null,
+            started.Count > 0, chapters.All(c => c.PagesRead >= c.Pages),
+            started.Max(c => c.PositionUpdatedUtc));
+    }
+
+    private static DateTime? LastVisit(ReadingOrderChapter chapter, IReadOnlyDictionary<int, DateTime> sessions)
+    {
+        DateTime? visit = sessions.TryGetValue(chapter.Id, out var time) ? time : null;
+        if (chapter.HasBookPosition && chapter.PagesRead < chapter.Pages &&
+            chapter.PositionUpdatedUtc is { } saved && (!visit.HasValue || saved > visit.Value))
+            return saved;
+
+        return visit;
+    }
+
     /// <returns>-1 when the chapter is last or not in the list</returns>
     public static int Next(IList<ReadingOrderChapter> chapters, int chapterId)
     {
@@ -40,8 +65,8 @@ public static class ReadingOrder
         if (read.Count == 0) return chapters[0].Id;
 
         var anchor = read
-            .Where(c => lastReadByChapter.ContainsKey(c.Id))
-            .MaxBy(c => lastReadByChapter[c.Id]) ?? read[^1];
+            .Where(c => LastVisit(c, lastReadByChapter).HasValue)
+            .MaxBy(c => LastVisit(c, lastReadByChapter)) ?? read[^1];
         var anchorIndex = IndexOf(chapters, anchor.Id);
 
         var unreadBefore = chapters.Take(anchorIndex).FirstOrDefault(c => !c.HasStarted);

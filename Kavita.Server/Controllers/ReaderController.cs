@@ -714,6 +714,13 @@ public class ReaderController(ICacheService cacheService,
         return Ok(await readerService.GetContinuePoint(seriesId, UserId, ct));
     }
 
+    [SeriesAccess]
+    [HttpGet("resume-state")]
+    public async Task<ActionResult<ReaderResumeDto>> GetResumeState(int seriesId)
+    {
+        return Ok(await readerService.GetResumeState(seriesId, UserId, HttpContext.RequestAborted));
+    }
+
     /// <summary>
     /// Returns if the user has reading progress on the Series
     /// </summary>
