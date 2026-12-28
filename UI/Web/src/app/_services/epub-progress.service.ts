@@ -47,6 +47,9 @@ export class EpubProgressService {
   private warned = false;
   private sequence = 0;
   private readonly changes = new Subject<void>();
+  private readonly settled = new Subject<{save: EpubProgressSave, accepted: boolean}>();
+  readonly settlements = this.settled.asObservable();
+  readonly readOnly = this.account.hasReadOnlyRole;
 
   constructor() {
     effect(() => {
@@ -181,11 +184,12 @@ export class EpubProgressService {
     }));
   }
 
-  observe(entries: ChapterIndexEntry[]) {
+  observe(entries: ChapterIndexEntry[], beforePending?: (entry: ChapterIndexEntry) => void) {
     if (!this.connect()) return;
     for (const entry of entries) {
       const item = this.pending.get(entry.id);
       if (item && sameFile(item.first, entry)) {
+        beforePending?.(entry);
         const saved = item.latest ?? item.first;
         entry.pagesRead = saved.page;
         entry.hasBookPosition = !!saved.bookScrollId;
@@ -195,20 +199,24 @@ export class EpubProgressService {
     }
   }
 
-  save(save: EpubProgressSave) {
-    if (!this.userId || this.userId !== this.account.userId() || this.account.hasReadOnlyRole()) return;
+  isPending(chapterId: number) {
+    return this.pending.has(chapterId);
+  }
+
+  save(save: EpubProgressSave): boolean {
+    if (!this.userId || this.userId !== this.account.userId() || this.account.hasReadOnlyRole()) return false;
     const id = save.chapterId;
-    if (this.conflicts.has(id)) return;
+    if (this.conflicts.has(id)) return false;
     const pending = this.pending.get(id);
     const last = pending?.latest ?? pending?.first ?? this.lastAcknowledged;
-    if (last && samePosition(last, save)) return;
+    if (last && samePosition(last, save)) return true;
     if (pending) {
-      if (!sameFile(pending.first, save)) return;
+      if (!sameFile(pending.first, save)) return false;
       pending.latest = save;
       pending.latestOrder = ++this.sequence;
     } else {
       const revision = this.revisions.get(id);
-      if (!revision) return;
+      if (!revision) return false;
       this.pending.set(id, {first: save, revision, order: ++this.sequence});
     }
     this.persist();
@@ -217,6 +225,7 @@ export class EpubProgressService {
       this.toast.warning(translate('book-reader.progress-retrying'));
     }
     this.drain();
+    return true;
   }
 
   private drain() {
@@ -256,6 +265,7 @@ export class EpubProgressService {
           }
         }
         this.persist();
+        this.settled.next({save: item.first, accepted: !this.conflicts.has(id)});
         this.changes.next();
         this.drain();
       },
@@ -266,6 +276,7 @@ export class EpubProgressService {
           this.pending.delete(id);
           this.persist();
           this.conflicts.add(id);
+          this.settled.next({save: item.first, accepted: false});
           this.changes.next();
           this.toast.error(translate('book-reader.progress-rejected'));
           this.drain();

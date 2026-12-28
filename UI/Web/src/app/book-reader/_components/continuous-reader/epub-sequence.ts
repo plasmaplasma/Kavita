@@ -23,11 +23,24 @@ export class EpubSequence {
     entries.forEach((entry, index) => this.indices.set(entry.id, index));
   }
 
+  entry(chapterId: number) {
+    const index = this.indices.get(chapterId);
+    return index === undefined ? undefined : this.entries[index];
+  }
+
   position(location: ProgressBookmark): SectionPosition | null {
     const index = this.indices.get(location.chapterId);
     if (index === undefined || chapterState(this.entries[index]) === 'unavailable') return null;
     if (location.pageNum < 0 || location.pageNum >= this.entries[index].pages) return null;
     return {index, page: location.pageNum};
+  }
+
+  chapter(index: number, direction: Direction): ChapterIndexEntry | undefined {
+    for (let i = index + direction; i >= 0 && i < this.entries.length; i += direction) {
+      const entry = this.entries[i];
+      if (chapterState(entry) !== 'unavailable') return entry;
+    }
+    return undefined;
   }
 
   adjacent(position: SectionPosition, direction: Direction): SectionPosition | null {

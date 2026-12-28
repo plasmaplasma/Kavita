@@ -3,7 +3,21 @@
     <button type="button" ngbDropdownToggle class="btn text-reset" [attr.aria-label]="t('tools')" [title]="t('tools')">
       <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
     </button>
-    <div ngbDropdownMenu>
+    <div ngbDropdownMenu class="overflow-auto" style="max-height: 75dvh">
+      @if (canGoBack()) {
+        <button type="button" ngbDropdownItem (click)="step.emit(-1)">{{t('previous-available')}}</button>
+      }
+      @if (canGoForward()) {
+        <button type="button" ngbDropdownItem (click)="step.emit(1)">{{t('next-available')}}</button>
+      }
+      @if (canFinish()) {
+        <button type="button" ngbDropdownItem (click)="finish.emit(canGoForward())">
+          {{t(canGoForward() ? 'finish-continue' : 'finish-item')}}
+        </button>
+      }
+      @if (canGoBack() || canGoForward() || canFinish()) {
+        <div class="dropdown-divider"></div>
+      }
       <button type="button" ngbDropdownItem (click)="contents()">{{t('toc')}}</button>
       <button type="button" ngbDropdownItem (click)="bookmarks()">{{t('bookmarks')}}</button>
       <button type="button" ngbDropdownItem [disabled]="loading()" (click)="notes()">{{t('notes')}}</button>

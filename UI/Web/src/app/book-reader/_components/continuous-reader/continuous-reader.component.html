@@ -15,6 +15,9 @@
     @if (active(); as current) {
       <app-continuous-tools [section]="current" [location]="snapshot()" [selection]="selection()"
                             [libraryId]="libraryId()" [seriesId]="seriesId()" [incognito]="incognito()" [dividers]="dividers()"
+                            [canGoBack]="!busy() && !!(previousChapter() || previousItem())"
+                            [canGoForward]="!busy() && !!(nextChapter() || nextItem())" [canFinish]="canFinish()"
+                            (step)="step($event)" (finish)="finish(current, $event)"
                             (clear)="clearSelection()" (jump)="navigate($event)"
                             (toggleDividers)="toggleDividers()" (standard)="standard.emit()" />
     } @else {
@@ -26,15 +29,25 @@
   @if (failed()) {
     <div class="notice" role="alert">{{t('error')}} <button type="button" (click)="retryNavigation()">{{t('retry')}}</button></div>
   }
-  <main #viewport tabindex="0" (scroll)="onScroll()" (wheel)="intent()" (touchmove)="intent()"
-        (pointerdown)="intent()" (keydown)="key($event)" [attr.aria-label]="t('title')">
+  <main #viewport tabindex="0" (scroll)="onScroll()" (wheel)="!$event.ctrlKey && intent()" (touchmove)="intent()"
+        (pointerdown)="$event.target === viewport && intent()" (keydown)="key($event)" [attr.aria-label]="t('title')">
     @if (previousItem(); as previous) {
       @if (sections()[0]?.index === 0 && sections()[0]?.page === 0) {
         <div class="notice"><button type="button" (click)="continueList(previous)">{{t('previous-item')}}</button></div>
       }
     }
     @if (previousError()) {
-      <div class="notice">{{t('error')}} <button type="button" (click)="retry(-1)">{{t('retry')}}</button></div>
+      <div class="notice">
+        @if (previousGap(); as gap) {
+          {{t('unavailable', {chapter: gap.label})}}
+          @if (gap.target; as target) {
+            <button type="button" [disabled]="busy()" (click)="openEntry(target)">{{t('previous-available')}}</button>
+          }
+        } @else {
+          {{t('error')}}
+        }
+        <button type="button" [disabled]="busy()" (click)="retry(-1)">{{t('retry')}}</button>
+      </div>
     }
     @for (section of sections(); track section) {
       @if (section.page === 0 && dividers()) {
@@ -43,7 +56,17 @@
       <app-epub-section [section]="section" (link)="navigate($event)" (highlightError)="highlightError()" />
     }
     @if (nextError()) {
-      <div class="notice">{{t('error')}} <button type="button" (click)="retry(1)">{{t('retry')}}</button></div>
+      <div class="notice runway">
+        @if (nextGap(); as gap) {
+          {{t('unavailable', {chapter: gap.label})}}
+          @if (gap.target; as target) {
+            <button type="button" [disabled]="busy()" (click)="openEntry(target)">{{t('next-available')}}</button>
+          }
+        } @else {
+          {{t('error')}}
+        }
+        <button type="button" [disabled]="busy()" (click)="retry(1)">{{t('retry')}}</button>
+      </div>
     }
     @if (atEnd()) {
       <footer>
@@ -52,8 +75,13 @@
         } @else {
           <p>{{t('end')}}</p>
         }
-        @if (!incognito() && !finished() && active() === sections().at(-1)) {
-          <button type="button" (click)="finish()">{{t(nextItem() ? 'finish-item' : 'finish')}}</button>
+        @if (active(); as current) {
+          @if (canFinish() && current === sections().at(-1)) {
+            <button type="button" (click)="finish(current)">{{t(nextItem() ? 'finish-item' : 'finish')}}</button>
+            @if (nextItem()) {
+              <button type="button" (click)="finish(current, true)">{{t('finish-continue')}}</button>
+            }
+          }
         }
         <button type="button" (click)="browse(index)">{{t(listId() > 0 ? 'list-contents' : 'contents')}}</button>
         <button type="button" (click)="close()">{{t('close')}}</button>
