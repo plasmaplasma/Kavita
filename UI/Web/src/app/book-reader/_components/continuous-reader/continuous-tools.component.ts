@@ -9,7 +9,7 @@ import {EpubReaderMenuService} from '../../../_services/epub-reader-menu.service
 import {ReaderService} from '../../../_services/reader.service';
 import {ProgressBookmark} from '../../../_models/readers/progress-bookmark';
 import {Annotation} from '../../_models/annotations/annotation';
-import {EpubSection} from './epub-sequence';
+import {Direction, EpubSection} from './epub-sequence';
 import {SelectedPassage} from './epub-section.component';
 
 @Component({
@@ -27,6 +27,11 @@ export class ContinuousToolsComponent {
   readonly selection = input<SelectedPassage | null>(null);
   readonly jump = output<ProgressBookmark>();
   readonly clear = output<void>();
+  readonly canFinish = input.required<boolean>();
+  readonly canGoBack = input.required<boolean>();
+  readonly canGoForward = input.required<boolean>();
+  readonly step = output<Direction>();
+  readonly finish = output<boolean>();
   readonly toggleDividers = output<void>();
   readonly standard = output<void>();
   readonly dividers = input.required<boolean>();
