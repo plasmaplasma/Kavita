@@ -5022,6 +5022,8 @@
         "select-files-warning": "You need to select files to move forward",
         "reading-list-imported": "Reading List imported",
         "incognito-off": "Incognito mode is off. Progress will now start being tracked.",
+        "cover-refreshed": "Cover refreshed",
+        "cover-refresh-failed": "Could not refresh the cover. Check the cover lock and source file.",
         "refresh-covers-queued": "Refresh covers queued for {{name}}",
         "generate-colorscape-queued": "Generate colorscape queued for {{name}}",
         "entity-read": "{{name}} is now read",
@@ -5176,6 +5178,8 @@
     "actionable": {
         "scan-library": "Scan Library",
         "scan-library-tooltip": "Scan library for changes. Use force scan to force checking every folder",
+        "refresh-cover": "Refresh Cover",
+        "refresh-cover-tooltip": "Read the cover again from this file",
         "refresh-covers": "Refresh Covers",
         "refresh-covers-tooltip": "Regenerate all covers",
         "generate-colorscape": "Generate ColorScape",

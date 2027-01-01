@@ -398,6 +398,14 @@ public class SeriesController(
     }
 
 
+    [HttpPost("refresh-chapter-cover")]
+    [Authorize(Policy = PolicyGroups.AdminPolicy)]
+    public async Task<ActionResult> RefreshChapterCover(int chapterId, [FromServices] IMetadataService metadataService,
+        CancellationToken ct)
+    {
+        return Ok(await metadataService.RefreshChapterCoverAsync(chapterId, ct));
+    }
+
     /// <summary>
     /// Runs a Cover Image Generation task
     /// </summary>

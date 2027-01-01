@@ -11,6 +11,8 @@ namespace Kavita.API.Services;
 
 public interface IMetadataService
 {
+    Task<bool> RefreshChapterCoverAsync(int chapterId, CancellationToken ct);
+
     /// <summary>
     /// Recalculates cover images for all entities in a library.
     /// </summary>

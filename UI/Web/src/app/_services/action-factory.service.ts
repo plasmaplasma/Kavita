@@ -85,7 +85,9 @@ export class ActionFactoryService {
     return this.applyCallbackToList(
       this.volumeActions,
       (action, entity) => this.actionService.handleVolumeAction(action, entity, seriesId, libraryId, libraryType),
-      shouldRenderFunc
+      (action, entity, user) => action.action === Action.RefreshMetadata
+        ? entity?.chapters?.length === 1 && !entity.chapters[0].coverImageLocked && !entity.coverImageLocked
+        : shouldRenderFunc(action, entity, user)
     );
   }
 
@@ -93,7 +95,9 @@ export class ActionFactoryService {
     return this.applyCallbackToList(
       this.chapterActions,
       (action, entity) => this.actionService.handleChapterAction(action, entity, seriesId, libraryId, libraryType),
-      shouldRenderFunc
+      (action, entity, user) => action.action === Action.RefreshMetadata
+        ? !!entity && !entity.coverImageLocked
+        : shouldRenderFunc(action, entity, user)
     );
   }
 
@@ -844,6 +848,15 @@ export class ActionFactoryService {
         requiredRoles: [],
         children: [
           {
+            action: Action.RefreshMetadata,
+            title: 'refresh-cover',
+            description: 'refresh-cover-tooltip',
+            callback: this.dummyCallback,
+            shouldRender: this.dummyShouldRender,
+            requiredRoles: [Role.Admin],
+            children: [],
+          },
+          {
             action: Action.Delete,
             title: 'delete',
             description: 'delete-tooltip',
@@ -995,6 +1008,15 @@ export class ActionFactoryService {
 
         requiredRoles: [],
         children: [
+          {
+            action: Action.RefreshMetadata,
+            title: 'refresh-cover',
+            description: 'refresh-cover-tooltip',
+            callback: this.dummyCallback,
+            shouldRender: this.dummyShouldRender,
+            requiredRoles: [Role.Admin],
+            children: [],
+          },
           {
             action: Action.Delete,
             title: 'delete',

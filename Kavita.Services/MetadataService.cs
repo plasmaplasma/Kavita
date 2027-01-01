@@ -628,6 +628,59 @@ public class MetadataService(
         await FlushEvents();
     }
 
+    public async Task<bool> RefreshChapterCoverAsync(int chapterId, CancellationToken ct)
+    {
+        var chapter = await unitOfWork.DataContext.Chapter
+            .Include(c => c.Files)
+            .Include(c => c.CoverImageFile)
+            .Include(c => c.Volume).ThenInclude(v => v.Series)
+            .SingleOrDefaultAsync(c => c.Id == chapterId, ct);
+        if (chapter == null || chapter.CoverImageLocked) return false;
+
+        var file = chapter.Files.MinBy(f => f.Chapter);
+        if (file == null) return false;
+        var source = directoryService.FileSystem.FileInfo.New(file.FilePath);
+        if (!source.Exists) return false;
+
+        using var cover = readingItemService.OpenCover(file.FilePath, file.Format);
+        if (cover == null) return false;
+
+        var volume = chapter.Volume;
+        var series = volume.Series;
+        var resolveParents = chapter.CoverImageFile == null ||
+            (!volume.CoverImageLocked && volume.CoverImageFileId == null) ||
+            (!series.CoverImageLocked && series.CoverImageFileId == null);
+        if (resolveParents)
+        {
+            await unitOfWork.SeriesRepository.GetSeriesByIdAsync(series.Id,
+                SeriesIncludes.Chapters | SeriesIncludes.CoverImageFile, ct);
+        }
+
+        chapter.CoverFileWriteTimeUtc = source.LastWriteTimeUtc;
+        await imageFileService.SetCoverAsync(chapter, cover.Source,
+            new CoverWrite(ImageOrigin.Scan, Lock: false), commit: !resolveParents, ct);
+        if (!resolveParents) return true;
+
+        _updateEvents.Add(MessageFactory.CoverUpdateEvent(chapter.Id, MessageFactoryEntityTypes.Chapter));
+        var suppliesVolume = !volume.CoverImageLocked && GetVolumeCoverChapter(volume) == chapter;
+        if (suppliesVolume)
+        {
+            await UpdateVolumeCoverImageAsync(volume, true, false, ct);
+        }
+
+        var seriesSource = series.GetCoverSource();
+        if (!series.CoverImageLocked && (ReferenceEquals(seriesSource, chapter) ||
+            (suppliesVolume && ReferenceEquals(seriesSource, volume))))
+        {
+            await UpdateSeriesCoverImageAsync(series, true, false, ct);
+        }
+
+        await unitOfWork.CommitAsync(ct);
+        imageFileService.DeleteReplacedFiles();
+        await FlushEvents();
+        return true;
+    }
+
     private async Task FlushEvents()
     {
         // Send all events out now that entities are saved
