@@ -9,6 +9,7 @@ export class ColumnLayoutClassPipe implements PipeTransform {
   transform(value: BookPageLayoutMode): string {
     switch (value) {
       case BookPageLayoutMode.Default:
+      case BookPageLayoutMode.Continuous:
         return '';
       case BookPageLayoutMode.Column1:
         return 'column-layout-1';

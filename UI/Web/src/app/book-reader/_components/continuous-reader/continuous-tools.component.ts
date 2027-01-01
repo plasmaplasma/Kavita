@@ -8,6 +8,7 @@ import {AnnotationService} from '../../../_services/annotation.service';
 import {EpubReaderMenuService} from '../../../_services/epub-reader-menu.service';
 import {ReaderService} from '../../../_services/reader.service';
 import {ProgressBookmark} from '../../../_models/readers/progress-bookmark';
+import {AgeRating} from '../../../_models/metadata/age-rating';
 import {Annotation} from '../../_models/annotations/annotation';
 import {Direction, EpubSection} from './epub-sequence';
 import {SelectedPassage} from './epub-section.component';
@@ -88,14 +89,15 @@ export class ContinuousToolsComponent {
   protected annotate(passage: SelectedPassage) {
     if (this.incognito()) return;
     const {section, start, end, text, context} = passage;
-    const note = {
+    const note: Annotation = {
+      seriesName: '', libraryName: '', ageRating: AgeRating.Unknown,
       id: 0, chapterId: section.entry.id, volumeId: section.entry.volumeId,
       libraryId: this.libraryId(), seriesId: this.seriesId(), pageNumber: section.page,
       xPath: start, endingXPath: end, selectedText: text, context,
       comment: '', commentHtml: '', commentPlainText: '', containsSpoiler: false,
       selectedSlotIndex: 0, chapterTitle: section.entry.title, highlightCount: text.length,
       likes: [], ownerUserId: 0, ownerUsername: '', createdUtc: '', lastModifiedUtc: ''
-    } as Annotation;
+    };
     this.menu.openCreateAnnotationDrawer(note, () => {
       if (!this.destroyRef.destroyed) this.clear.emit();
     });
