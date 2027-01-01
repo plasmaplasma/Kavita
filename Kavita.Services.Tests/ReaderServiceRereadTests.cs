@@ -145,7 +145,7 @@ public class ReaderServiceRereadTests
 
         // Mock GetContinuePoint internals
         _progressRepo.AnyUserProgressForSeriesAsync(seriesId, userId).Returns(true);
-        StubReadingOrder(seriesId, userId, continuePoint);
+        StubReadingOrder(seriesId, userId, firstChapter, continuePoint);
 
         // Act
         var result = await _readerService.CheckSeriesForReRead(userId, seriesId, libraryId);
@@ -287,7 +287,7 @@ public class ReaderServiceRereadTests
         _libraryRepo.GetLibraryTypeAsync(libraryId).Returns(LibraryType.Manga);
         _userRepo.GetPreferencesForUser(userId).Returns(userPrefs);
         _progressRepo.AnyUserProgressForSeriesAsync(seriesId, userId).Returns(true);
-        _progressRepo.GetLatestProgressForSeries(seriesId, userId).Returns(DateTime.UtcNow.AddDays(-daysSinceRead));
+        continuePoint.LastReadingProgressUtc = DateTime.UtcNow.AddDays(-daysSinceRead);
         StubReadingOrder(seriesId, userId, continuePoint);
 
         // Act
@@ -346,7 +346,7 @@ public class ReaderServiceRereadTests
         _libraryRepo.GetLibraryTypeAsync(libraryId).Returns(LibraryType.Manga);
         _userRepo.GetPreferencesForUser(userId).Returns(userPrefs);
         _progressRepo.AnyUserProgressForSeriesAsync(seriesId, userId).Returns(true);
-        _progressRepo.GetLatestProgressForSeries(seriesId, userId).Returns(DateTime.UtcNow.AddDays(-daysSinceRead));
+        prevChapter.LastReadingProgressUtc = DateTime.UtcNow.AddDays(-daysSinceRead);
         StubReadingOrder(seriesId, userId, prevChapter, continuePoint);
 
         // Act
@@ -751,7 +751,10 @@ public class ReaderServiceRereadTests
     private void StubReadingOrder(int seriesId, int userId, params ChapterDto[] chapters)
     {
         IList<ReadingOrderChapter> order = chapters
-            .Select(c => new ReadingOrderChapter(c.Id, c.VolumeId, c.IsSpecial, c.Pages, c.PagesRead))
+            .Select(c => new ReadingOrderChapter(c.Id, c.VolumeId, c.IsSpecial, c.Pages, c.PagesRead)
+            {
+                PositionUpdatedUtc = c.LastReadingProgressUtc == default ? null : c.LastReadingProgressUtc
+            })
             .ToList();
         _chapterRepo.GetReadingOrderAsync(seriesId, userId).Returns(order);
         _sessionRepo.GetLastReadByChapterAsync(seriesId, userId).Returns(chapters

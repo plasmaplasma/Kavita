@@ -1,4 +1,6 @@
 ﻿using System;
+using Kavita.Models.Attributes;
+using Kavita.Models.Entities.Enums;
 using Kavita.Models.Entities.Interfaces;
 using Kavita.Models.Entities.User;
 
@@ -40,6 +42,7 @@ public class AppUserProgress : IEntityDate
     /// on next load
     /// </summary>
     public string? BookScrollId { get; set; }
+    [ExportScrub(ExportScrubKind.Fingerprint)]
     public string? EpubPassageKey { get; set; }
     public string? KoboSpan { get; set; }
     /// <summary>
