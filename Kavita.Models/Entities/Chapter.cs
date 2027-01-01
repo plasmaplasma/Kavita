@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using Kavita.Models.Attributes;
 using Kavita.Models.Entities.Enums;
 using Kavita.Models.Entities.Interfaces;
 using Kavita.Models.Entities.Metadata;
@@ -14,9 +15,12 @@ namespace Kavita.Models.Entities;
 public class Chapter : IEntityDate, IHasReadTimeEstimate, IHasKPlusMetadata, IHasMetadataIds, IHasTags<Tag>, IHasLockableCoverImageFile
 {
     public int Id { get; set; }
+    [ExportScrub(ExportScrubKind.Fingerprint)]
     public string? EpubContentHash { get; set; }
     public bool EpubFileMissing { get; set; }
+    [ExportScrub(ExportScrubKind.Random)]
     public string? EpubOrderKey { get; set; }
+    [ExportScrub(ExportScrubKind.Random)]
     public string? EpubSourceNumber { get; set; }
     /// <summary>
     /// Range of numbers. Chapter 2-4 -> "2-4". Chapter 2 -> "2". If the chapter is a special, will return the Special Name

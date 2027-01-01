@@ -282,8 +282,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
       const element = view.target(target.bookScrollId, target.epubPassageKey);
       const top = target.bookScrollId ? element.getBoundingClientRect().top : view.host.getBoundingClientRect().top;
       this.moveBy(top - this.port.getBoundingClientRect().top - 12);
-      this.activate(view, element);
-      if (target.bookScrollId && this.anchor) this.anchor.offset = 12;
+      this.activate(view, element, target.bookScrollId ? 12 : undefined);
       this.port.focus({preventScroll: true});
       this.schedule();
     };
@@ -443,7 +442,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
     this.schedule();
   }
 
-  private activate(view: EpubSectionComponent, element: Element) {
+  private activate(view: EpubSectionComponent, element: Element, offset?: number) {
     const section = view.section();
     if (this.active()?.entry.id !== section.entry.id) {
       this.reader.replaceReaderUrl(this.libraryId(), this.seriesId(), section.entry.id, MangaFormat.EPUB,
@@ -451,7 +450,7 @@ export class ContinuousReaderComponent implements AfterViewInit, OnDestroy {
     }
     this.active.set(section);
     this.finished.set(section.entry.pagesRead >= section.entry.pages);
-    this.anchor = {element, offset: element.getBoundingClientRect().top - this.port.getBoundingClientRect().top};
+    this.anchor = {element, offset: offset ?? element.getBoundingClientRect().top - this.port.getBoundingClientRect().top};
     this.location = {
       chapterId: section.entry.id, pageNum: section.page,
       bookScrollId: view.path(element), epubPassageKey: passageKey(element)
