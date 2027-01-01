@@ -1294,6 +1294,10 @@ public class ProcessSeries(
             existingFile.Pages = pages ?? readingItemService.GetNumberOfPages(info.FullFilePath, info.Format);
             existingFile.Extension = extension;
             existingFile.FileName = Parser.RemoveExtensionIfSupported(existingFile.FilePath);
+            if (existingFile.Bytes != stamp.Bytes && existingFile == chapter.Files.MinBy(f => f.Chapter))
+            {
+                chapter.CoverFileWriteTimeUtc = null;
+            }
             existingFile.Bytes = stamp.Bytes;
             existingFile.FileLastWriteTimeUtc = stamp.LastWriteTimeUtc;
             existingFile.KoreaderHash = KoreaderHelper.HashContents(existingFile.FilePath);

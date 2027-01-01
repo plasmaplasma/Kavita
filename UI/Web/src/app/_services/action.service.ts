@@ -394,12 +394,26 @@ export class ActionService {
     }
   }
 
+  private refreshBookCover(chapterId: number) {
+    return this.seriesService.refreshChapterCover(chapterId).pipe(
+      tap(updated => {
+        if (updated) this.toastr.success(translate('toasts.cover-refreshed'));
+        else this.toastr.error(translate('toasts.cover-refresh-failed'));
+      })
+    );
+  }
+
   /**
    * Centralized handler for all volume actions.
    * Returns Observable<ActionResult<Volume>> so the caller can react to effects.
    */
   handleVolumeAction(action: ActionItem<Volume>, volume: Volume, seriesId: number, libraryId: number, libraryType: LibraryType) {
     switch (action.action) {
+      case Action.RefreshMetadata:
+        return this.refreshBookCover(volume.chapters[0].id).pipe(
+          map(() => this.fromAction(action, volume, 'none'))
+        );
+
       case Action.MarkAsRead:
       case Action.MarkAsReadWithSession:
         const generateReadingSession = action.action === Action.MarkAsReadWithSession;
@@ -523,6 +537,11 @@ export class ActionService {
    */
   handleChapterAction(action: ActionItem<Chapter>, chapter: Chapter, seriesId: number, libraryId: number, libraryType: LibraryType) {
     switch (action.action) {
+      case Action.RefreshMetadata:
+        return this.refreshBookCover(chapter.id).pipe(
+          map(() => this.fromAction(action, chapter, 'none'))
+        );
+
 
       case Action.MarkAsRead:
       case Action.MarkAsReadWithSession:

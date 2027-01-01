@@ -176,6 +176,10 @@ export class SeriesService {
   }
 
 
+  refreshChapterCover(chapterId: number) {
+    return this.httpClient.post<boolean>(this.baseUrl + 'series/refresh-chapter-cover', {}, {params: {chapterId}});
+  }
+
   refreshMetadata(series: Series, force = true, forceColorscape = true) {
     return this.httpClient.post(this.baseUrl + 'series/refresh-metadata', {libraryId: series.libraryId, seriesId: series.id, forceUpdate: force, forceColorscape});
   }
