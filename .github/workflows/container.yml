@@ -1,0 +1,63 @@
+name: Container image
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/develop' && github.repository != 'Kareadita/Kavita'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Build web client
+        working-directory: UI/Web
+        run: |
+          npm ci --legacy-peer-deps
+          npm run prod
+          mkdir -p ../../Kavita.Server/wwwroot
+          cp -a dist/browser/. ../../Kavita.Server/wwwroot/
+      - name: Publish server
+        run: |
+          dotnet publish Kavita.Server/Kavita.Server.csproj -c Release -r linux-x64 --self-contained true -o packaging/app
+          cd packaging/app
+          mv Kavita.Server Kavita
+          cp ../../Kavita.Server/config/appsettings.json appsettings-init.json
+          cp ../../LICENSE LICENSE.txt
+          rm -rf config
+          test -s wwwroot/index.html
+          curl -fsSL https://github.com/pgaskin/kepubify/releases/download/v5.0.0/kepubify-linux-64bit -o kepubify
+          echo 'cb77fe364f780feea8de4586600f7160c7516586c21d9a80b1504c6630389069  kepubify' | sha256sum -c -
+      - name: Build image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          cp entrypoint.sh packaging/
+          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image:$GITHUB_SHA" packaging
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push image
+        run: |
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
